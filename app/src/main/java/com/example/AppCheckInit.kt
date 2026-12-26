@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
@@ -15,10 +16,42 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
+/**
+ * Safely ensures the default FirebaseApp is initialized for the application process.
+ * Returns true if FirebaseApp is ready, or false if google-services.json resources are missing.
+ */
+fun ensureFirebaseInitialized(context: Context): Boolean {
+    val appCtx = context.applicationContext ?: context
+    return try {
+        if (FirebaseApp.getApps(appCtx).isNotEmpty()) {
+            true
+        } else {
+            val initialized = FirebaseApp.initializeApp(appCtx)
+            if (initialized != null) {
+                true
+            } else {
+                val options = FirebaseOptions.fromResource(appCtx)
+                if (options != null) {
+                    FirebaseApp.initializeApp(appCtx, options)
+                    true
+                } else {
+                    Log.e(TAG, "FirebaseOptions.fromResource returned null — verify app/google-services.json is present at build time.")
+                    false
+                }
+            }
+        }
+    } catch (e: Exception) {
+        Log.e(TAG, "ensureFirebaseInitialized failed", e)
+        false
+    }
+}
+
 fun configureAppCheck(context: Context, intent: Intent?) {
+    val appCtx = context.applicationContext ?: context
     try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+        if (!ensureFirebaseInitialized(appCtx)) {
+            Log.e(TAG, "Skipping App Check setup because default FirebaseApp could not be initialized.")
+            return
         }
 
         if (BuildConfig.DEBUG) {
@@ -26,7 +59,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
 
             if (!debugToken.isNullOrEmpty()) {
                 val persistenceKey = FirebaseApp.getInstance().persistenceKey
-                val prefs = context.getSharedPreferences(
+                val prefs = appCtx.getSharedPreferences(
                     "$DEBUG_STORE_PREFIX$persistenceKey",
                     Context.MODE_PRIVATE
                 )
@@ -45,13 +78,13 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             )
             Log.d(TAG, "DebugAppCheckProviderFactory installed.")
         } else {
-            val resId = context.resources.getIdentifier(
+            val resId = appCtx.resources.getIdentifier(
                 RECAPTCHA_SITE_KEY_RES,
                 "string",
-                context.packageName
+                appCtx.packageName
             )
             if (resId != 0) {
-                val siteKey = context.getString(resId)
+                val siteKey = appCtx.getString(resId)
                 if (siteKey.isNotBlank()) {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)

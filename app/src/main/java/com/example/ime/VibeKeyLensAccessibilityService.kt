@@ -29,7 +29,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.example.R
 import com.example.data.VibeKeyRepository
-import com.google.firebase.FirebaseApp
+import com.example.ensureFirebaseInitialized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,13 +68,7 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        if (FirebaseApp.getApps(this).isEmpty()) {
-            try {
-                FirebaseApp.initializeApp(this)
-            } catch (e: Exception) {
-                Log.w(TAG, "FirebaseApp init inside Lens service failed", e)
-            }
-        }
+        ensureFirebaseInitialized(this)
         repository = VibeKeyRepository.getInstance(this)
     }
 
@@ -264,6 +258,14 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
             explanation = "",
             showCopy = false
         )
+
+        if (!ensureFirebaseInitialized(this)) {
+            popupStatusText?.text = "Firebase config missing in this APK build"
+            popupStatusText?.setTextColor(COLOR_MAGENTA)
+            popupTranslationText?.visibility = View.VISIBLE
+            popupTranslationText?.text = "Rebuild with app/google-services.json included (or set GOOGLE_SERVICES_JSON secret in GitHub)."
+            return
+        }
 
         explainJob?.cancel()
         explainJob = serviceScope.launch {

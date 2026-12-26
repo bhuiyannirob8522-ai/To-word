@@ -38,7 +38,7 @@ import com.example.R
 import com.example.data.TransformMode
 import com.example.data.TranslateStyle
 import com.example.data.VibeKeyRepository
-import com.google.firebase.FirebaseApp
+import com.example.ensureFirebaseInitialized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -109,13 +109,7 @@ class VibeKeyInputMethodService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
-        if (FirebaseApp.getApps(this).isEmpty()) {
-            try {
-                FirebaseApp.initializeApp(this)
-            } catch (e: Exception) {
-                Log.w(TAG, "FirebaseApp init inside IME failed", e)
-            }
-        }
+        ensureFirebaseInitialized(this)
         repository = VibeKeyRepository.getInstance(this)
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboardManager?.addPrimaryClipChangedListener(clipListener)
@@ -1353,6 +1347,11 @@ class VibeKeyInputMethodService : InputMethodService() {
 
         if (targetText.isBlank()) {
             setStatus("Type text first, then tap AI", ImeUiDrawables.COLOR_MAGENTA)
+            return
+        }
+
+        if (!ensureFirebaseInitialized(this)) {
+            setStatus("Firebase config missing in this APK build", ImeUiDrawables.COLOR_MAGENTA)
             return
         }
 
