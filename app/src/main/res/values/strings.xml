@@ -114,7 +114,11 @@
     <string name="lens_launch_btn">Show Magnifying Glass</string>
     <string name="lens_hide_btn">Hide Magnifying Glass</string>
     <string name="lens_preview_title">Try dragging the lens here</string>
-    <string name="lens_preview_hint">Drag the 🔍 bubble onto the chat message below</string>
+    <string name="lens_preview_hint">Drag the lens bubble onto the chat message below</string>
     <string name="lens_translation_label">বাংলা অনুবাদ</string>
     <string name="lens_meaning_label">সহজ অর্থ</string>
+    <string name="cd_voice_typing">Voice typing microphone</string>
+    <string name="voice_listening">Listening…</string>
+    <string name="voice_unavailable">Voice typing is unavailable on this device.</string>
+    <string name="voice_permission_needed">Allow microphone permission to use voice typing.</string>
 </resources>

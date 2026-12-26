@@ -23,8 +23,11 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.example.R
 import com.example.data.VibeKeyRepository
 import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.CancellationException
@@ -155,36 +158,17 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun createLensBubbleView(): View {
-        val glowRing = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.parseColor("#3042C5FF"))
-        }
-        val midRing = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(COLOR_LIME, COLOR_CYAN)
-        ).apply {
-            shape = GradientDrawable.OVAL
-        }
-        val innerGlass = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.parseColor("#EE161A26"), Color.parseColor("#F5090A0F"))
-        ).apply {
-            shape = GradientDrawable.OVAL
-        }
-        val layered = LayerDrawable(arrayOf(glowRing, midRing, innerGlass)).apply {
-            setLayerInset(1, dp(3), dp(3), dp(3), dp(3))
-            setLayerInset(2, dp(5), dp(5), dp(5), dp(5))
-        }
-
         val container = FrameLayout(this).apply {
-            background = layered
-            elevation = dp(12).toFloat()
+            background = ImeUiDrawables.liquidGlassLensBubble(this@VibeKeyLensAccessibilityService)
+            elevation = dp(14).toFloat()
         }
 
-        val icon = TextView(this).apply {
-            text = "🔍"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            gravity = Gravity.CENTER
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_kb_lens)
+            setColorFilter(ImeUiDrawables.COLOR_LIME)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            contentDescription = "VibeKey Screen Lens"
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -387,29 +371,25 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
         if (popupView == null) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(Color.parseColor("#F711141E"), COLOR_CARD_BG)
-                ).apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(22).toFloat()
-                    setStroke(dp(1), Color.parseColor("#44C9FF3B"))
-                }
-                elevation = dp(14).toFloat()
-                setPadding(dp(16), dp(10), dp(16), dp(14))
+                background = ImeUiDrawables.glassTray(
+                    this@VibeKeyLensAccessibilityService,
+                    cornerDp = 22,
+                    fillColor = Color.parseColor("#F0181C24"),
+                    borderColor = Color.parseColor("#33FFFFFF")
+                )
+                elevation = dp(12).toFloat()
+                setPadding(dp(16), dp(12), dp(16), dp(14))
             }
 
-            // Iridescent top accent bar
+            // Minimal subtle handle bar
             card.addView(
                 View(this).apply {
-                    background = GradientDrawable(
-                        GradientDrawable.Orientation.LEFT_RIGHT,
-                        intArrayOf(COLOR_LIME, COLOR_CYAN, COLOR_MAGENTA)
-                    ).apply {
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#44FFFFFF"))
                         cornerRadius = dp(999).toFloat()
                     }
                     layoutParams = LinearLayout.LayoutParams(
-                        dp(46),
+                        dp(36),
                         dp(3)
                     ).apply {
                         gravity = Gravity.CENTER_HORIZONTAL
@@ -437,21 +417,18 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
             popupStatusText = statusTv
             header.addView(statusTv)
 
-            val closeBtn = Button(this).apply {
-                text = "✕"
-                isAllCaps = false
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTextColor(COLOR_MUTED)
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor("#181B26"))
-                }
-                minWidth = 0
-                minimumWidth = 0
-                minHeight = 0
-                minimumHeight = 0
-                setPadding(0, 0, 0, 0)
-                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+            val closeBtn = ImageButton(this).apply {
+                setImageResource(R.drawable.ic_kb_close)
+                setColorFilter(COLOR_MUTED)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                contentDescription = "Close translation"
+                background = ImeUiDrawables.glassTray(
+                    this@VibeKeyLensAccessibilityService,
+                    cornerDp = 999,
+                    fillColor = Color.parseColor("#661A2033")
+                )
+                setPadding(dp(7), dp(7), dp(7), dp(7))
+                layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
                 setOnClickListener { hidePopup() }
             }
             header.addView(closeBtn)
@@ -493,14 +470,15 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(COLOR_DARK_TEXT)
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(999).toFloat()
-                    setColor(COLOR_LIME)
-                }
-                setPadding(dp(12), dp(4), dp(12), dp(4))
-                minHeight = dp(34)
-                minimumHeight = dp(34)
+                background = ImeUiDrawables.clayPill(
+                    this@VibeKeyLensAccessibilityService,
+                    ImeUiDrawables.COLOR_LIME,
+                    ImeUiDrawables.COLOR_LIME_PRESS
+                )
+                setPadding(dp(14), dp(4), dp(14), dp(4))
+                minHeight = dp(36)
+                minimumHeight = dp(36)
+                stateListAnimator = null
                 setOnClickListener {
                     if (latestTranslationForCopy.isNotEmpty()) {
                         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -625,11 +603,11 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
         private val COLOR_LENS_BG = Color.parseColor("#EE101219")
         private val COLOR_CARD_BG = Color.parseColor("#F50C0E14")
         private val COLOR_BORDER = Color.parseColor("#2E3448")
-        private val COLOR_LIME = Color.parseColor("#C9FF3B")
-        private val COLOR_CYAN = Color.parseColor("#42C5FF")
-        private val COLOR_MAGENTA = Color.parseColor("#FF6492")
-        private val COLOR_INK = Color.parseColor("#F5F7FC")
-        private val COLOR_MUTED = Color.parseColor("#9EA6BA")
-        private val COLOR_DARK_TEXT = Color.parseColor("#090A0F")
+        private val COLOR_LIME = Color.parseColor("#60A5FA")
+        private val COLOR_CYAN = Color.parseColor("#94A3B8")
+        private val COLOR_MAGENTA = Color.parseColor("#EF6C6C")
+        private val COLOR_INK = Color.parseColor("#F3F5F8")
+        private val COLOR_MUTED = Color.parseColor("#9BA3B4")
+        private val COLOR_DARK_TEXT = Color.parseColor("#0A192F")
     }
 }

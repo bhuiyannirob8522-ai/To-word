@@ -1,16 +1,21 @@
 package com.example.ime
 
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
-import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -21,8 +26,15 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.GridLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.ContextCompat
+import com.example.MainActivity
+import com.example.R
 import com.example.data.TransformMode
 import com.example.data.TranslateStyle
 import com.example.data.VibeKeyRepository
@@ -38,24 +50,61 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private const val TAG = "VibeKeyIME"
+const val EXTRA_REQUEST_MIC = "extra_request_mic_permission"
+
+enum class KeyboardLangMode(val shortLabel: String) {
+    EN("EN"),
+    BANGLA_PHONETIC("অভ্র"),
+    BANGLA_DIRECT("বাংলা")
+}
+
+private enum class KeyboardPanel {
+    KEYS,
+    CLIPBOARD,
+    EMOJI
+}
 
 class VibeKeyInputMethodService : InputMethodService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var repository: VibeKeyRepository
+    private var clipboardManager: ClipboardManager? = null
+    private var speechRecognizer: SpeechRecognizer? = null
 
     private var activeStyle: TranslateStyle = TranslateStyle.GEN_Z
+    private var langMode: KeyboardLangMode = KeyboardLangMode.EN
+    private var activePanel: KeyboardPanel = KeyboardPanel.KEYS
+    private var activeEmojiCategory: EmojiCatalog.Category = EmojiCatalog.Category.SMILEYS
     private var isShifted: Boolean = false
     private var isSymbolsMode: Boolean = false
+    private var isListening: Boolean = false
+
+    // Live Avro/Ridmik phonetic word buffer
+    private var phoneticBuffer: String = ""
+
     private var transformJob: Job? = null
     private var lastUndoBefore: String? = null
     private var lastUndoAfter: String? = null
 
+    // In-session clipboard history & recent emojis
+    private val clipboardHistory = mutableListOf<String>()
+    private val recentEmojis = EmojiCatalog.defaultRecent.toMutableList()
+
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        recordCurrentClipboard()
+        if (activePanel == KeyboardPanel.CLIPBOARD) rebuildPanel()
+    }
+
+    // Dynamic View references
+    private var suggestionRow: LinearLayout? = null
     private var statusView: TextView? = null
     private var transformButton: Button? = null
-    private var lensButton: Button? = null
-    private var undoButton: Button? = null
-    private var keysContainer: LinearLayout? = null
+    private var lensButton: ImageButton? = null
+    private var micButton: ImageButton? = null
+    private var clipButton: ImageButton? = null
+    private var emojiButton: ImageButton? = null
+    private var undoButton: ImageButton? = null
+    private var panelContainer: LinearLayout? = null
     private val styleButtons = mutableMapOf<TranslateStyle, Button>()
 
     override fun onCreate() {
@@ -68,6 +117,10 @@ class VibeKeyInputMethodService : InputMethodService() {
             }
         }
         repository = VibeKeyRepository.getInstance(this)
+        clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboardManager?.addPrimaryClipChangedListener(clipListener)
+        recordCurrentClipboard()
+
         serviceScope.launch {
             try {
                 activeStyle = repository.settingsFlow.first().defaultStyle
@@ -79,8 +132,17 @@ class VibeKeyInputMethodService : InputMethodService() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        clipboardManager?.removePrimaryClipChangedListener(clipListener)
+        stopVoiceTyping()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
         serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onFinishInput() {
+        phoneticBuffer = ""
+        super.onFinishInput()
     }
 
     override fun onCreateInputView(): View {
@@ -88,7 +150,7 @@ class VibeKeyInputMethodService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(COLOR_BG_TOP, COLOR_BG_BOTTOM)
+                intArrayOf(ImeUiDrawables.COLOR_BG_TOP, ImeUiDrawables.COLOR_BG_BOTTOM)
             )
             setPadding(dp(5), 0, dp(5), dp(14))
             layoutParams = ViewGroup.LayoutParams(
@@ -97,34 +159,26 @@ class VibeKeyInputMethodService : InputMethodService() {
             )
         }
 
-        // Iridescent top hairline accent bar separating keyboard from chat app
-        val glowDivider = View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(
-                    Color.TRANSPARENT,
-                    COLOR_LIME,
-                    COLOR_CYAN,
-                    COLOR_MAGENTA,
-                    Color.TRANSPARENT
-                )
-            )
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(2)
-            ).apply {
-                bottomMargin = dp(8)
+        // Subtle clean top hairline divider
+        root.addView(
+            View(this).apply {
+                setBackgroundColor(Color.parseColor("#1FFFFFFF"))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(1)
+                ).apply { bottomMargin = dp(7) }
             }
-        }
-        root.addView(glowDivider)
+        )
 
-        // Sleek Floating Top Toolbar: [ 🔍 ] [ Gen-Z | Normal ] [ Undo ] [ Translate ]
-        val vibeBar = LinearLayout(this).apply {
+        // Frosted Glass Top Toolbar Tray (all custom vector icons — ZERO emoji buttons!)
+        val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = ImeUiDrawables.glassTray(this@VibeKeyInputMethodService, cornerDp = 999)
+            setPadding(dp(5), dp(4), dp(5), dp(4))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                dp(46)
             ).apply {
                 leftMargin = dp(2)
                 rightMargin = dp(2)
@@ -132,118 +186,148 @@ class VibeKeyInputMethodService : InputMethodService() {
             }
         }
 
-        // Magnifying Glass Screen Lens trigger button
-        val lBtn = Button(this).apply {
-            text = "🔍"
-            isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            background = pillButtonBg(COLOR_KEY_ALT, COLOR_KEY_PRESS, COLOR_CYAN_BORDER)
-            setPadding(0, 0, 0, 0)
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = dp(40)
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(40)).apply {
-                marginEnd = dp(5)
-            }
-            setOnClickListener { handleLensToggle() }
+        // Custom Lens Icon Button
+        val lBtn = createToolbarIconButton(R.drawable.ic_kb_lens, "Screen Lens", ImeUiDrawables.COLOR_CYAN) {
+            handleLensToggle()
         }
         lensButton = lBtn
-        vibeBar.addView(lBtn)
+        toolbar.addView(lBtn)
 
-        // Pill wrapper for Gen-Z / Normal
+        // Custom Mic Voice Typing Button
+        val mBtn = createToolbarIconButton(R.drawable.ic_kb_mic, "Voice Typing", ImeUiDrawables.COLOR_INK) {
+            toggleVoiceTyping()
+        }
+        micButton = mBtn
+        toolbar.addView(mBtn)
+
+        // Custom Clipboard / Copy-Paste Drawer Button
+        val cBtn = createToolbarIconButton(R.drawable.ic_kb_clipboard_bar, "Copy & Paste", ImeUiDrawables.COLOR_INK) {
+            activePanel = if (activePanel == KeyboardPanel.CLIPBOARD) KeyboardPanel.KEYS else KeyboardPanel.CLIPBOARD
+            refreshToolbarHighlights()
+            rebuildPanel()
+        }
+        clipButton = cBtn
+        toolbar.addView(cBtn)
+
+        // Custom Emoji Picker Button
+        val eBtn = createToolbarIconButton(R.drawable.ic_kb_emoji, "Emoji Picker", ImeUiDrawables.COLOR_INK) {
+            activePanel = if (activePanel == KeyboardPanel.EMOJI) KeyboardPanel.KEYS else KeyboardPanel.EMOJI
+            refreshToolbarHighlights()
+            rebuildPanel()
+        }
+        emojiButton = eBtn
+        toolbar.addView(eBtn)
+
+        // Gen-Z / Normal compact pill switcher
         val pillGroup = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(999).toFloat()
-                setColor(COLOR_PILL_TRACK)
-                setStroke(dp(1), COLOR_BORDER)
+                setColor(Color.parseColor("#880B0E17"))
+                setStroke(dp(1), Color.parseColor("#24FFFFFF"))
             }
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-                marginEnd = dp(5)
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                marginStart = dp(3)
+                marginEnd = dp(4)
             }
         }
-
         styleButtons.clear()
         TranslateStyle.entries.forEach { style ->
             val btn = Button(this).apply {
                 text = if (style == TranslateStyle.NORMAL) "Normal" else "Gen-Z"
                 isAllCaps = false
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(6), 0, dp(6), 0)
+                setPadding(dp(4), 0, dp(4), 0)
                 minWidth = 0
                 minimumWidth = 0
-                minHeight = dp(34)
-                minimumHeight = dp(34)
-                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
+                minHeight = dp(32)
+                minimumHeight = dp(32)
+                stateListAnimator = null
+                layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f)
                 setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     activeStyle = style
                     refreshStyleButtons()
                     setStatus(
-                        "Mode: ${if (style == TranslateStyle.GEN_Z) "Gen-Z" else "Normal English"} • Tap Translate",
-                        COLOR_MUTED
+                        "Style: ${if (style == TranslateStyle.GEN_Z) "Gen-Z" else "Normal English"} • Tap Translate",
+                        ImeUiDrawables.COLOR_MUTED
                     )
                 }
             }
             styleButtons[style] = btn
             pillGroup.addView(btn)
         }
-        vibeBar.addView(pillGroup)
+        toolbar.addView(pillGroup)
 
-        val undoBtn = Button(this).apply {
-            text = "↩"
-            isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTextColor(COLOR_INK)
-            background = pillButtonBg(COLOR_KEY_ALT, COLOR_KEY_PRESS, COLOR_BORDER)
+        // Undo button (hidden until transform/paste)
+        val uBtn = createToolbarIconButton(R.drawable.ic_kb_undo, "Undo", ImeUiDrawables.COLOR_INK) {
+            performUndo()
+        }.apply {
             visibility = View.GONE
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(0, 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(40)).apply {
-                marginEnd = dp(5)
-            }
-            setOnClickListener { performUndo() }
         }
-        undoButton = undoBtn
-        vibeBar.addView(undoBtn)
+        undoButton = uBtn
+        toolbar.addView(uBtn)
 
+        // Glossy 3D Clay Translate pill
         val xformBtn = Button(this).apply {
-            text = "Translate"
+            text = "AI"
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(COLOR_LIME_TEXT)
-            background = pillButtonBg(COLOR_LIME, COLOR_LIME_PRESS, 0)
+            setTextColor(ImeUiDrawables.COLOR_DARK_TEXT)
+            background = ImeUiDrawables.clayPill(
+                this@VibeKeyInputMethodService,
+                ImeUiDrawables.COLOR_LIME,
+                ImeUiDrawables.COLOR_LIME_PRESS
+            )
             minWidth = 0
             minimumWidth = 0
             setPadding(dp(12), 0, dp(12), 0)
+            stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(40)
+                dp(36)
             )
-            setOnClickListener { triggerTransform() }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                triggerTransform()
+            }
         }
         transformButton = xformBtn
-        vibeBar.addView(xformBtn)
-        root.addView(vibeBar)
+        toolbar.addView(xformBtn)
+        root.addView(toolbar)
 
-        // Subtle status strip
+        // Live Ridmik/Avro Phonetic Suggestions Row (visible when composing Banglish)
+        val sRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(dp(4), dp(1), dp(4), dp(5))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(36)
+            )
+        }
+        suggestionRow = sRow
+        root.addView(sRow)
+
+        // Subtle Status Strip
         val status = TextView(this).apply {
-            text = "VibeKey • Tap 🔍 to drag-translate chats in বাংলা"
+            text = "VibeKey • ${langMode.shortLabel} • Tap mic for voice or clipboard for copy/paste"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setTextColor(COLOR_MUTED)
+            setTextColor(ImeUiDrawables.COLOR_MUTED)
             gravity = Gravity.CENTER
             maxLines = 1
-            setPadding(dp(6), dp(1), dp(6), dp(7))
+            setPadding(dp(6), dp(1), dp(6), dp(6))
         }
         statusView = status
         root.addView(status)
 
-        // Key rows container
+        // Main Panel Container (Keys / Clipboard Drawer / iOS-style Emoji Picker)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -251,126 +335,455 @@ class VibeKeyInputMethodService : InputMethodService() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        keysContainer = container
+        panelContainer = container
         root.addView(container)
 
         refreshStyleButtons()
-        rebuildKeys()
+        refreshToolbarHighlights()
+        rebuildPanel()
         return root
     }
 
-    private fun handleLensToggle() {
-        val toggled = VibeKeyLensAccessibilityService.toggleOverlayIfConnected()
-        if (toggled) {
-            val showing = VibeKeyLensAccessibilityService.isOverlayVisible.value
-            lensButton?.background = pillButtonBg(
-                if (showing) COLOR_CYAN else COLOR_KEY_ALT,
-                COLOR_KEY_PRESS,
-                if (showing) 0 else COLOR_CYAN_BORDER
-            )
-            setStatus(
-                if (showing) "🔍 Drag the lens over any message to see বাংলা" else "Lens hidden",
-                if (showing) COLOR_CYAN else COLOR_MUTED
-            )
-        } else {
-            setStatus("Enable VibeKey Screen Lens in Accessibility Settings", COLOR_MAGENTA)
-            try {
-                startActivity(
-                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK
-                    )
+    private fun createToolbarIconButton(
+        iconRes: Int,
+        desc: String,
+        tintColor: Int,
+        onClick: () -> Unit
+    ): ImageButton = ImageButton(this).apply {
+        setImageResource(iconRes)
+        setColorFilter(tintColor)
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        contentDescription = desc
+        background = ImeUiDrawables.clayGlassKey(
+            this@VibeKeyInputMethodService,
+            Color.parseColor("#1D2336"),
+            Color.parseColor("#0D101B"),
+            ImeUiDrawables.COLOR_KEY_PRESS,
+            cornerDp = 999
+        )
+        setPadding(dp(7), dp(7), dp(7), dp(7))
+        layoutParams = LinearLayout.LayoutParams(dp(35), dp(35)).apply {
+            marginEnd = dp(3)
+        }
+        setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            onClick()
+        }
+    }
+
+    private fun refreshToolbarHighlights() {
+        val lensShowing = VibeKeyLensAccessibilityService.isOverlayVisible.value
+        lensButton?.setColorFilter(if (lensShowing) ImeUiDrawables.COLOR_LIME else ImeUiDrawables.COLOR_CYAN)
+
+        micButton?.apply {
+            setColorFilter(if (isListening) ImeUiDrawables.COLOR_DARK_TEXT else ImeUiDrawables.COLOR_INK)
+            background = if (isListening) {
+                ImeUiDrawables.clayPill(this@VibeKeyInputMethodService, ImeUiDrawables.COLOR_MAGENTA, ImeUiDrawables.COLOR_MAGENTA_LIP)
+            } else {
+                ImeUiDrawables.clayGlassKey(
+                    this@VibeKeyInputMethodService,
+                    Color.parseColor("#1D2336"),
+                    Color.parseColor("#0D101B"),
+                    ImeUiDrawables.COLOR_KEY_PRESS,
+                    cornerDp = 999
                 )
-            } catch (e: Exception) {
-                Log.w(TAG, "Unable to open Accessibility settings", e)
             }
         }
+
+        clipButton?.setColorFilter(
+            if (activePanel == KeyboardPanel.CLIPBOARD) ImeUiDrawables.COLOR_CYAN else ImeUiDrawables.COLOR_INK
+        )
+        emojiButton?.setColorFilter(
+            if (activePanel == KeyboardPanel.EMOJI) ImeUiDrawables.COLOR_LIME else ImeUiDrawables.COLOR_INK
+        )
     }
 
     private fun refreshStyleButtons() {
         styleButtons.forEach { (style, button) ->
             val selected = style == activeStyle
-            val bg = when {
-                !selected -> Color.TRANSPARENT
-                style == TranslateStyle.GEN_Z -> COLOR_LIME
-                else -> COLOR_CYAN
+            val bg = if (!selected) {
+                GradientDrawable().apply { setColor(Color.TRANSPARENT) }
+            } else {
+                ImeUiDrawables.clayPill(
+                    this,
+                    if (style == TranslateStyle.GEN_Z) ImeUiDrawables.COLOR_LIME else ImeUiDrawables.COLOR_CYAN,
+                    if (style == TranslateStyle.GEN_Z) ImeUiDrawables.COLOR_LIME_PRESS else ImeUiDrawables.COLOR_CYAN_PRESS
+                )
             }
-            val fg = if (selected) COLOR_DARK_TEXT else COLOR_MUTED
-            button.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(999).toFloat()
-                setColor(bg)
-            }
-            button.setTextColor(fg)
+            button.background = bg
+            button.setTextColor(if (selected) ImeUiDrawables.COLOR_DARK_TEXT else ImeUiDrawables.COLOR_MUTED)
         }
     }
 
-    private fun rebuildKeys() {
-        val container = keysContainer ?: return
+    private fun rebuildPanel() {
+        val container = panelContainer ?: return
         container.removeAllViews()
-
-        val rows = if (isSymbolsMode) {
-            listOf(
-                listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
-                listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/"),
-                listOf("*", "\"", "'", ":", ";", "!", "?")
-            )
-        } else {
-            listOf(
-                listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
-                listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
-                listOf("z", "x", "c", "v", "b", "n", "m")
-            )
+        when (activePanel) {
+            KeyboardPanel.KEYS -> rebuildKeys(container)
+            KeyboardPanel.CLIPBOARD -> rebuildClipboardPanel(container)
+            KeyboardPanel.EMOJI -> rebuildEmojiPanel(container)
         }
+        updatePhoneticSuggestions()
+    }
 
-        // Row 1
-        container.addView(buildCharRow(rows[0]))
-
-        // Row 2
-        val row2 = buildCharRow(rows[1])
-        if (!isSymbolsMode) {
-            row2.setPadding(dp(16), 0, dp(16), 0)
+    // -------------------------------------------------------------------------
+    // KEYBOARD LAYOUTS (EN / Ridmik Avro Phonetic / Direct বাংলা)
+    // -------------------------------------------------------------------------
+    private fun rebuildKeys(container: LinearLayout) {
+        when {
+            isSymbolsMode -> buildSymbolKeys(container)
+            langMode == KeyboardLangMode.BANGLA_DIRECT -> buildDirectBanglaKeys(container)
+            else -> buildQwertyKeys(container, phoneticMode = langMode == KeyboardLangMode.BANGLA_PHONETIC)
         }
-        container.addView(row2)
+        container.addView(buildBottomControlRow())
+    }
 
-        // Row 3 with Shift + Backspace
-        val row3 = LinearLayout(this).apply {
+    private fun buildQwertyKeys(container: LinearLayout, phoneticMode: Boolean) {
+        val row1 = listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
+        val row2 = listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")
+        val row3 = listOf("z", "x", "c", "v", "b", "n", "m")
+
+        container.addView(buildCharRow(row1, phoneticMode))
+        val r2 = buildCharRow(row2, phoneticMode)
+        r2.setPadding(dp(15), 0, dp(15), 0)
+        container.addView(r2)
+
+        val r3 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = dp(7)
+            ).apply { bottomMargin = dp(6) }
+        }
+        r3.addView(
+            makeIconActionKey(
+                iconRes = if (isShifted) R.drawable.ic_kb_shift_filled else R.drawable.ic_kb_shift,
+                weight = 1.45f,
+                topColor = if (isShifted) ImeUiDrawables.COLOR_CYAN else ImeUiDrawables.COLOR_KEY_ALT,
+                lipColor = if (isShifted) ImeUiDrawables.COLOR_CYAN_LIP else ImeUiDrawables.COLOR_KEY_ALT_LIP,
+                tint = if (isShifted) ImeUiDrawables.COLOR_DARK_TEXT else ImeUiDrawables.COLOR_INK,
+                desc = "Shift"
+            ) {
+                isShifted = !isShifted
+                rebuildPanel()
+            }
+        )
+        row3.forEach { r3.addView(makeCharKey(it, phoneticMode)) }
+        r3.addView(makeBackspaceKey(weight = 1.45f))
+        container.addView(r3)
+    }
+
+    private fun buildDirectBanglaKeys(container: LinearLayout) {
+        val row1 = if (isShifted) {
+            listOf("অ", "আ", "ই", "ঈ", "উ", "ঊ", "ঋ", "এ", "ঐ", "ও")
+        } else {
+            listOf("ক", "খ", "গ", "ঘ", "ঙ", "চ", "ছ", "জ", "ঝ", "ঞ")
+        }
+        val row2 = if (isShifted) {
+            listOf("ঔ", "া", "ি", "ী", "ু", "ূ", "ৃ", "ে", "ৈ", "ো")
+        } else {
+            listOf("ট", "ঠ", "ড", "ঢ", "ণ", "ত", "থ", "দ", "ধ", "ন")
+        }
+        val row3 = if (isShifted) {
+            listOf("ৌ", "্", "ং", "ঃ", "ঁ", "ড়", "ঢ়", "য়")
+        } else {
+            listOf("প", "ফ", "ব", "ভ", "ম", "য", "র", "ল")
+        }
+        val row4 = if (isShifted) {
+            listOf("ৎ", "ক্ষ", "জ্ঞ", "শ্র", "।", "?", "!")
+        } else {
+            listOf("শ", "ষ", "স", "হ", "া", "ি", "ে")
+        }
+
+        container.addView(buildCharRow(row1, phoneticMode = false, fontSp = 17f, keyHeightDp = 42))
+        container.addView(buildCharRow(row2, phoneticMode = false, fontSp = 17f, keyHeightDp = 42))
+        container.addView(buildCharRow(row3, phoneticMode = false, fontSp = 17f, keyHeightDp = 42))
+
+        val r4 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        }
+        r4.addView(
+            makeIconActionKey(
+                iconRes = if (isShifted) R.drawable.ic_kb_shift_filled else R.drawable.ic_kb_shift,
+                weight = 1.35f,
+                topColor = if (isShifted) ImeUiDrawables.COLOR_LIME else ImeUiDrawables.COLOR_KEY_ALT,
+                lipColor = if (isShifted) ImeUiDrawables.COLOR_LIME_LIP else ImeUiDrawables.COLOR_KEY_ALT_LIP,
+                tint = if (isShifted) ImeUiDrawables.COLOR_DARK_TEXT else ImeUiDrawables.COLOR_INK,
+                desc = "Bangla Layer",
+                keyHeightDp = 42
+            ) {
+                isShifted = !isShifted
+                rebuildPanel()
+            }
+        )
+        row4.forEach { r4.addView(makeCharKey(it, phoneticMode = false, fontSp = 16.5f, keyHeightDp = 42)) }
+        r4.addView(makeBackspaceKey(weight = 1.35f, keyHeightDp = 42))
+        container.addView(r4)
+    }
+
+    private fun buildSymbolKeys(container: LinearLayout) {
+        val digits = if (langMode == KeyboardLangMode.EN) {
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+        } else {
+            listOf("১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯", "০")
+        }
+        container.addView(buildCharRow(digits, phoneticMode = false))
+        container.addView(buildCharRow(listOf("@", "#", "৳", "$", "%", "&", "-", "+", "(", ")"), phoneticMode = false))
+
+        val r3 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        }
+        listOf("*", "\"", "'", ":", ";", "!", "?", "/").forEach {
+            r3.addView(makeCharKey(it, phoneticMode = false))
+        }
+        r3.addView(makeBackspaceKey(weight = 1.4f))
+        container.addView(r3)
+    }
+
+    private fun buildCharRow(
+        chars: List<String>,
+        phoneticMode: Boolean,
+        fontSp: Float = 18.5f,
+        keyHeightDp: Int = 46
+    ): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+            chars.forEach { addView(makeCharKey(it, phoneticMode, fontSp, keyHeightDp)) }
+        }
+    }
+
+    private fun makeCharKey(
+        rawChar: String,
+        phoneticMode: Boolean,
+        fontSp: Float = 18.5f,
+        keyHeightDp: Int = 46
+    ): Button {
+        val display = if (!isSymbolsMode && langMode != KeyboardLangMode.BANGLA_DIRECT && isShifted) {
+            rawChar.uppercase()
+        } else {
+            rawChar
+        }
+        return Button(this).apply {
+            text = display
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(ImeUiDrawables.COLOR_INK)
+            background = ImeUiDrawables.clayGlassKey(
+                this@VibeKeyInputMethodService,
+                ImeUiDrawables.COLOR_KEY,
+                ImeUiDrawables.COLOR_KEY_LIP,
+                ImeUiDrawables.COLOR_KEY_PRESS
+            )
+            setPadding(0, 0, 0, dp(2))
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = dp(keyHeightDp)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(0, dp(keyHeightDp), 1f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            }
+            setOnClickListener { view ->
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                if (phoneticMode && !isSymbolsMode) {
+                    phoneticBuffer += display
+                    updatePhoneticSuggestions()
+                    val preview = BanglaPhoneticEngine.transliterate(phoneticBuffer)
+                    currentInputConnection?.setComposingText(preview, 1)
+                } else {
+                    currentInputConnection?.commitText(display, 1)
+                }
+                if (isShifted && langMode != KeyboardLangMode.BANGLA_DIRECT) {
+                    isShifted = false
+                    rebuildPanel()
+                }
             }
         }
-        if (!isSymbolsMode) {
-            row3.addView(
-                makeActionKey(
-                    label = if (isShifted) "⬆" else "⇧",
-                    weight = 1.45f,
-                    topColor = if (isShifted) COLOR_CYAN else COLOR_KEY_ALT,
-                    lipColor = if (isShifted) COLOR_CYAN_LIP else COLOR_KEY_ALT_LIP,
-                    pressColor = COLOR_KEY_PRESS,
-                    fg = if (isShifted) COLOR_DARK_TEXT else COLOR_INK
+    }
+
+    private fun buildBottomControlRow(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+
+            // Symbols toggle
+            addView(
+                makeTextActionKey(
+                    label = if (isSymbolsMode) "ABC" else "?123",
+                    weight = 1.3f,
+                    topColor = ImeUiDrawables.COLOR_KEY_ALT,
+                    lipColor = ImeUiDrawables.COLOR_KEY_ALT_LIP,
+                    fg = ImeUiDrawables.COLOR_INK
                 ) {
-                    isShifted = !isShifted
-                    rebuildKeys()
+                    commitPhoneticIfActive(addSpace = false)
+                    isSymbolsMode = !isSymbolsMode
+                    rebuildPanel()
+                }
+            )
+
+            // Language cycle pill (Ridmik style: EN -> অভ্র -> বাংলা)
+            addView(
+                makeTextActionKey(
+                    label = langMode.shortLabel,
+                    weight = 1.2f,
+                    topColor = when (langMode) {
+                        KeyboardLangMode.EN -> ImeUiDrawables.COLOR_KEY_ALT
+                        KeyboardLangMode.BANGLA_PHONETIC -> Color.parseColor("#22324A")
+                        KeyboardLangMode.BANGLA_DIRECT -> Color.parseColor("#22324A")
+                    },
+                    lipColor = when (langMode) {
+                        KeyboardLangMode.EN -> ImeUiDrawables.COLOR_KEY_ALT_LIP
+                        KeyboardLangMode.BANGLA_PHONETIC -> Color.parseColor("#131E2E")
+                        KeyboardLangMode.BANGLA_DIRECT -> Color.parseColor("#131E2E")
+                    },
+                    fg = when (langMode) {
+                        KeyboardLangMode.EN -> ImeUiDrawables.COLOR_INK
+                        KeyboardLangMode.BANGLA_PHONETIC -> ImeUiDrawables.COLOR_LIME
+                        KeyboardLangMode.BANGLA_DIRECT -> ImeUiDrawables.COLOR_LIME
+                    },
+                    textSp = 12f
+                ) {
+                    commitPhoneticIfActive(addSpace = false)
+                    isSymbolsMode = false
+                    isShifted = false
+                    langMode = when (langMode) {
+                        KeyboardLangMode.EN -> KeyboardLangMode.BANGLA_PHONETIC
+                        KeyboardLangMode.BANGLA_PHONETIC -> KeyboardLangMode.BANGLA_DIRECT
+                        KeyboardLangMode.BANGLA_DIRECT -> KeyboardLangMode.EN
+                    }
+                    setStatus(
+                        when (langMode) {
+                            KeyboardLangMode.EN -> "English QWERTY"
+                            KeyboardLangMode.BANGLA_PHONETIC -> "অভ্র Phonetic • Type Banglish (e.g. ami) → আমি"
+                            KeyboardLangMode.BANGLA_DIRECT -> "বাংলা Direct • Tap shift for স্বরবর্ণ & কার"
+                        },
+                        when (langMode) {
+                            KeyboardLangMode.EN -> ImeUiDrawables.COLOR_MUTED
+                            KeyboardLangMode.BANGLA_PHONETIC -> ImeUiDrawables.COLOR_CYAN
+                            KeyboardLangMode.BANGLA_DIRECT -> ImeUiDrawables.COLOR_LIME
+                        }
+                    )
+                    rebuildPanel()
+                }
+            )
+
+            // Globe system keyboard switch
+            addView(
+                makeIconActionKey(
+                    iconRes = R.drawable.ic_kb_globe,
+                    weight = 0.95f,
+                    topColor = ImeUiDrawables.COLOR_KEY_ALT,
+                    lipColor = ImeUiDrawables.COLOR_KEY_ALT_LIP,
+                    tint = ImeUiDrawables.COLOR_INK,
+                    desc = "Switch keyboard"
+                ) {
+                    switchToOtherKeyboard()
+                }
+            )
+
+            // Spacebar displaying active mode cleanly
+            addView(
+                makeTextActionKey(
+                    label = when (langMode) {
+                        KeyboardLangMode.EN -> "VibeKey"
+                        KeyboardLangMode.BANGLA_PHONETIC -> "অভ্র · Space"
+                        KeyboardLangMode.BANGLA_DIRECT -> "বাংলা · Space"
+                    },
+                    weight = 3.2f,
+                    topColor = ImeUiDrawables.COLOR_KEY,
+                    lipColor = ImeUiDrawables.COLOR_KEY_LIP,
+                    fg = ImeUiDrawables.COLOR_MUTED,
+                    textSp = 12f
+                ) {
+                    if (phoneticBuffer.isNotEmpty()) {
+                        commitPhoneticIfActive(addSpace = true)
+                    } else {
+                        currentInputConnection?.commitText(" ", 1)
+                    }
+                }
+            )
+
+            // Period / Dari
+            addView(
+                makeTextActionKey(
+                    label = if (langMode == KeyboardLangMode.EN) "." else "।",
+                    weight = 0.85f,
+                    topColor = ImeUiDrawables.COLOR_KEY,
+                    lipColor = ImeUiDrawables.COLOR_KEY_LIP,
+                    fg = ImeUiDrawables.COLOR_INK,
+                    textSp = 17f
+                ) {
+                    commitPhoneticIfActive(addSpace = false)
+                    currentInputConnection?.commitText(if (langMode == KeyboardLangMode.EN) "." else "।", 1)
+                }
+            )
+
+            // Custom Vector Enter Key
+            addView(
+                makeIconActionKey(
+                    iconRes = R.drawable.ic_kb_enter,
+                    weight = 1.45f,
+                    topColor = ImeUiDrawables.COLOR_LIME,
+                    lipColor = ImeUiDrawables.COLOR_LIME_LIP,
+                    tint = ImeUiDrawables.COLOR_DARK_TEXT,
+                    desc = "Enter"
+                ) {
+                    commitPhoneticIfActive(addSpace = false)
+                    val ic = currentInputConnection ?: return@makeIconActionKey
+                    val action = currentInputEditorInfo?.imeOptions ?: EditorInfo.IME_ACTION_NONE
+                    val masked = action and EditorInfo.IME_MASK_ACTION
+                    if (masked != EditorInfo.IME_ACTION_NONE && masked != EditorInfo.IME_ACTION_UNSPECIFIED) {
+                        ic.performEditorAction(masked)
+                    } else {
+                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                    }
                 }
             )
         }
-        rows[2].forEach { ch ->
-            row3.addView(makeCharKey(ch))
-        }
-        row3.addView(
-            makeActionKey(
-                label = "⌫",
-                weight = 1.45f,
-                topColor = COLOR_KEY_ALT,
-                lipColor = COLOR_KEY_ALT_LIP,
-                pressColor = COLOR_KEY_PRESS,
-                fg = COLOR_INK
-            ) {
-                val ic = currentInputConnection ?: return@makeActionKey
+    }
+
+    private fun makeBackspaceKey(weight: Float, keyHeightDp: Int = 46): ImageButton =
+        makeIconActionKey(
+            iconRes = R.drawable.ic_kb_backspace,
+            weight = weight,
+            topColor = ImeUiDrawables.COLOR_KEY_ALT,
+            lipColor = ImeUiDrawables.COLOR_KEY_ALT_LIP,
+            tint = ImeUiDrawables.COLOR_INK,
+            desc = "Backspace",
+            keyHeightDp = keyHeightDp
+        ) {
+            if (phoneticBuffer.isNotEmpty()) {
+                phoneticBuffer = phoneticBuffer.dropLast(1)
+                val ic = currentInputConnection
+                if (phoneticBuffer.isEmpty()) {
+                    ic?.setComposingText("", 1)
+                } else {
+                    ic?.setComposingText(BanglaPhoneticEngine.transliterate(phoneticBuffer), 1)
+                }
+                updatePhoneticSuggestions()
+            } else {
+                val ic = currentInputConnection ?: return@makeIconActionKey
                 val selected = ic.getSelectedText(0)
                 if (selected.isNullOrEmpty()) {
                     ic.deleteSurroundingText(1, 0)
@@ -378,246 +791,560 @@ class VibeKeyInputMethodService : InputMethodService() {
                     ic.commitText("", 1)
                 }
             }
-        )
-        container.addView(row3)
-
-        // Bottom control row
-        val bottomRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
         }
-        bottomRow.addView(
-            makeActionKey(
-                label = if (isSymbolsMode) "ABC" else "?123",
-                weight = 1.45f,
-                topColor = COLOR_KEY_ALT,
-                lipColor = COLOR_KEY_ALT_LIP,
-                pressColor = COLOR_KEY_PRESS,
-                fg = COLOR_INK
-            ) {
-                isSymbolsMode = !isSymbolsMode
-                rebuildKeys()
-            }
-        )
-        bottomRow.addView(
-            makeActionKey(
-                label = "🌐",
-                weight = 1.05f,
-                topColor = COLOR_KEY_ALT,
-                lipColor = COLOR_KEY_ALT_LIP,
-                pressColor = COLOR_KEY_PRESS,
-                fg = COLOR_INK
-            ) {
-                switchToOtherKeyboard()
-            }
-        )
-        bottomRow.addView(
-            makeActionKey(
-                label = ",",
-                weight = 0.85f,
-                topColor = COLOR_KEY,
-                lipColor = COLOR_KEY_LIP,
-                pressColor = COLOR_KEY_PRESS,
-                fg = COLOR_INK
-            ) {
-                currentInputConnection?.commitText(",", 1)
-            }
-        )
-        bottomRow.addView(
-            makeActionKey(
-                label = "VibeKey",
-                weight = 3.9f,
-                topColor = COLOR_KEY,
-                lipColor = COLOR_KEY_LIP,
-                pressColor = COLOR_KEY_PRESS,
-                fg = COLOR_MUTED,
-                textSp = 13f
-            ) {
-                currentInputConnection?.commitText(" ", 1)
-            }
-        )
-        bottomRow.addView(
-            makeActionKey(
-                label = ".",
-                weight = 0.85f,
-                topColor = COLOR_KEY,
-                lipColor = COLOR_KEY_LIP,
-                pressColor = COLOR_KEY_PRESS,
-                fg = COLOR_INK
-            ) {
-                currentInputConnection?.commitText(".", 1)
-            }
-        )
-        bottomRow.addView(
-            makeActionKey(
-                label = "↵",
-                weight = 1.55f,
-                topColor = COLOR_LIME,
-                lipColor = COLOR_LIME_LIP,
-                pressColor = COLOR_LIME_PRESS,
-                fg = COLOR_DARK_TEXT,
-                textSp = 16f
-            ) {
-                val ic = currentInputConnection ?: return@makeActionKey
-                val action = currentInputEditorInfo?.imeOptions ?: EditorInfo.IME_ACTION_NONE
-                val masked = action and EditorInfo.IME_MASK_ACTION
-                if (masked != EditorInfo.IME_ACTION_NONE && masked != EditorInfo.IME_ACTION_UNSPECIFIED) {
-                    ic.performEditorAction(masked)
-                } else {
-                    ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-                    ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
-                }
-            }
-        )
-        container.addView(bottomRow)
-    }
 
-    private fun buildCharRow(chars: List<String>): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = dp(7)
-            }
-            chars.forEach { addView(makeCharKey(it)) }
-        }
-    }
-
-    private fun makeCharKey(rawChar: String): Button {
-        val display = if (!isSymbolsMode && isShifted) rawChar.uppercase() else rawChar
-        return Button(this).apply {
-            text = display
-            isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(COLOR_INK)
-            background = tactileKeyBg(COLOR_KEY, COLOR_KEY_LIP, COLOR_KEY_PRESS)
-            setPadding(0, 0, 0, dp(2))
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = dp(46)
-            stateListAnimator = null
-            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply {
-                setMargins(dp(2), 0, dp(2), 0)
-            }
-            setOnClickListener { view ->
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                currentInputConnection?.commitText(display, 1)
-                if (isShifted) {
-                    isShifted = false
-                    rebuildKeys()
-                }
-            }
-        }
-    }
-
-    private fun makeActionKey(
+    private fun makeTextActionKey(
         label: String,
         weight: Float,
         topColor: Int,
         lipColor: Int,
-        pressColor: Int,
         fg: Int,
-        textSp: Float = 13.5f,
+        textSp: Float = 12.5f,
+        keyHeightDp: Int = 46,
         onClick: () -> Unit
-    ): Button {
-        return Button(this).apply {
-            text = label
-            isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(fg)
-            background = tactileKeyBg(topColor, lipColor, pressColor)
-            setPadding(0, 0, 0, dp(2))
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = dp(46)
-            stateListAnimator = null
-            layoutParams = LinearLayout.LayoutParams(0, dp(46), weight).apply {
-                setMargins(dp(2), 0, dp(2), 0)
+    ): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(fg)
+        background = ImeUiDrawables.clayGlassKey(
+            this@VibeKeyInputMethodService,
+            topColor,
+            lipColor,
+            ImeUiDrawables.COLOR_KEY_PRESS
+        )
+        setPadding(0, 0, 0, dp(2))
+        minWidth = 0
+        minimumWidth = 0
+        minHeight = dp(keyHeightDp)
+        stateListAnimator = null
+        layoutParams = LinearLayout.LayoutParams(0, dp(keyHeightDp), weight).apply {
+            setMargins(dp(2), 0, dp(2), 0)
+        }
+        setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            onClick()
+        }
+    }
+
+    private fun makeIconActionKey(
+        iconRes: Int,
+        weight: Float,
+        topColor: Int,
+        lipColor: Int,
+        tint: Int,
+        desc: String,
+        keyHeightDp: Int = 46,
+        onClick: () -> Unit
+    ): ImageButton = ImageButton(this).apply {
+        setImageResource(iconRes)
+        setColorFilter(tint)
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        contentDescription = desc
+        background = ImeUiDrawables.clayGlassKey(
+            this@VibeKeyInputMethodService,
+            topColor,
+            lipColor,
+            ImeUiDrawables.COLOR_KEY_PRESS
+        )
+        setPadding(dp(10), dp(10), dp(10), dp(12))
+        stateListAnimator = null
+        layoutParams = LinearLayout.LayoutParams(0, dp(keyHeightDp), weight).apply {
+            setMargins(dp(2), 0, dp(2), 0)
+        }
+        setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            onClick()
+        }
+    }
+
+    private fun updatePhoneticSuggestions() {
+        val row = suggestionRow ?: return
+        row.removeAllViews()
+        if (phoneticBuffer.isEmpty() || activePanel != KeyboardPanel.KEYS) {
+            row.visibility = View.GONE
+            return
+        }
+        row.visibility = View.VISIBLE
+        val suggestions = BanglaPhoneticEngine.suggestions(phoneticBuffer)
+        suggestions.forEachIndexed { idx, cand ->
+            val chip = Button(this).apply {
+                text = cand
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = if (idx == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (idx == 0) ImeUiDrawables.COLOR_DARK_TEXT else ImeUiDrawables.COLOR_INK)
+                background = if (idx == 0) {
+                    ImeUiDrawables.clayPill(this@VibeKeyInputMethodService, ImeUiDrawables.COLOR_LIME, ImeUiDrawables.COLOR_LIME_PRESS)
+                } else {
+                    ImeUiDrawables.glassTray(this@VibeKeyInputMethodService, cornerDp = 999)
+                }
+                minHeight = dp(30)
+                minimumHeight = dp(30)
+                setPadding(dp(12), 0, dp(12), 0)
+                stateListAnimator = null
+                layoutParams = LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+                    marginEnd = if (idx < suggestions.lastIndex) dp(5) else 0
+                }
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    currentInputConnection?.commitText("$cand ", 1)
+                    phoneticBuffer = ""
+                    updatePhoneticSuggestions()
+                }
             }
-            setOnClickListener { view ->
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            row.addView(chip)
+        }
+    }
+
+    private fun commitPhoneticIfActive(addSpace: Boolean) {
+        if (phoneticBuffer.isEmpty()) return
+        val top = BanglaPhoneticEngine.suggestions(phoneticBuffer).firstOrNull() ?: phoneticBuffer
+        currentInputConnection?.commitText(if (addSpace) "$top " else top, 1)
+        phoneticBuffer = ""
+        updatePhoneticSuggestions()
+    }
+
+    // -------------------------------------------------------------------------
+    // COPY / PASTE / CUT / SELECT ALL + CLIPBOARD HISTORY DRAWER
+    // -------------------------------------------------------------------------
+    private fun rebuildClipboardPanel(container: LinearLayout) {
+        // Top header with back-to-keys pill
+        container.addView(buildDrawerHeader("Copy, Paste & Clipboard"))
+
+        // Quick Edit Action Row (all custom vector icons!)
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        actions.addView(makeEditActionTile(R.drawable.ic_kb_copy, "Copy") { performCopy() })
+        actions.addView(makeEditActionTile(R.drawable.ic_kb_paste, "Paste") { performPaste() })
+        actions.addView(makeEditActionTile(R.drawable.ic_kb_cut, "Cut") { performCut() })
+        actions.addView(makeEditActionTile(R.drawable.ic_kb_select_all, "Select All") { performSelectAll() })
+        container.addView(actions)
+
+        // Scrollable recent copied clips
+        recordCurrentClipboard()
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(146)
+            )
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        if (clipboardHistory.isEmpty()) {
+            list.addView(
+                TextView(this).apply {
+                    text = "No copied items yet. Copy any text to see it here."
+                    setTextColor(ImeUiDrawables.COLOR_MUTED)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(16), dp(28), dp(16), dp(28))
+                }
+            )
+        } else {
+            clipboardHistory.forEach { clip ->
+                val itemView = TextView(this).apply {
+                    text = clip
+                    maxLines = 2
+                    setTextColor(ImeUiDrawables.COLOR_INK)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    background = ImeUiDrawables.glassTray(this@VibeKeyInputMethodService, cornerDp = 14)
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(6) }
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        currentInputConnection?.commitText(clip, 1)
+                        setStatus("Pasted from clipboard", ImeUiDrawables.COLOR_LIME)
+                    }
+                }
+                list.addView(itemView)
+            }
+        }
+        scroll.addView(list)
+        container.addView(scroll)
+    }
+
+    private fun makeEditActionTile(iconRes: Int, label: String, onClick: () -> Unit): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = ImeUiDrawables.clayGlassKey(
+                this@VibeKeyInputMethodService,
+                ImeUiDrawables.COLOR_KEY,
+                ImeUiDrawables.COLOR_KEY_LIP,
+                ImeUiDrawables.COLOR_KEY_PRESS
+            )
+            setPadding(dp(6), dp(10), dp(6), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, dp(64), 1f).apply {
+                setMargins(dp(3), 0, dp(3), 0)
+            }
+            addView(
+                ImageView(this@VibeKeyInputMethodService).apply {
+                    setImageResource(iconRes)
+                    setColorFilter(ImeUiDrawables.COLOR_CYAN)
+                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { bottomMargin = dp(4) }
+                }
+            )
+            addView(
+                TextView(this@VibeKeyInputMethodService).apply {
+                    text = label
+                    setTextColor(ImeUiDrawables.COLOR_INK)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    maxLines = 1
+                }
+            )
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onClick()
             }
         }
     }
 
-    private fun tactileKeyBg(topColor: Int, lipColor: Int, pressedColor: Int): Drawable {
-        val radius = dp(11).toFloat()
-        val normalLip = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(lipColor)
+    private fun performCopy() {
+        val ic = currentInputConnection ?: return
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val textToCopy = if (selected.isNotBlank()) {
+            selected
+        } else {
+            ic.getTextBeforeCursor(200, 0)?.toString().orEmpty().trim()
         }
-        val topHighlight = adjustColorBrightness(topColor, 1.14f)
-        val bottomShade = adjustColorBrightness(topColor, 0.90f)
-        val normalTop = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(topHighlight, bottomShade)
-        ).apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setStroke(dp(1), Color.parseColor("#24FFFFFF"))
+        if (textToCopy.isBlank()) {
+            setStatus("Select or type text to copy", ImeUiDrawables.COLOR_MAGENTA)
+            return
         }
-        val normal = LayerDrawable(arrayOf(normalLip, normalTop)).apply {
-            setLayerInset(1, 0, 0, 0, dp(3))
+        clipboardManager?.setPrimaryClip(ClipData.newPlainText("VibeKey Clip", textToCopy))
+        pushClipboardHistory(textToCopy)
+        setStatus("Copied to clipboard", ImeUiDrawables.COLOR_LIME)
+        rebuildPanel()
+    }
+
+    private fun performPaste() {
+        val text = clipboardManager?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
+        if (text.isNullOrEmpty()) {
+            setStatus("Clipboard is empty", ImeUiDrawables.COLOR_MAGENTA)
+            return
+        }
+        currentInputConnection?.commitText(text, 1)
+        setStatus("Pasted", ImeUiDrawables.COLOR_LIME)
+    }
+
+    private fun performCut() {
+        val ic = currentInputConnection ?: return
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        if (selected.isBlank()) {
+            setStatus("Select text first to cut", ImeUiDrawables.COLOR_MAGENTA)
+            return
+        }
+        clipboardManager?.setPrimaryClip(ClipData.newPlainText("VibeKey Cut", selected))
+        pushClipboardHistory(selected)
+        ic.commitText("", 1)
+        setStatus("Cut to clipboard", ImeUiDrawables.COLOR_LIME)
+        rebuildPanel()
+    }
+
+    private fun performSelectAll() {
+        currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
+        setStatus("Selected all text", ImeUiDrawables.COLOR_CYAN)
+    }
+
+    private fun recordCurrentClipboard() {
+        val text = try {
+            clipboardManager?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
+        } catch (_: Exception) {
+            null
+        }
+        if (!text.isNullOrEmpty()) pushClipboardHistory(text)
+    }
+
+    private fun pushClipboardHistory(item: String) {
+        clipboardHistory.remove(item)
+        clipboardHistory.add(0, item)
+        if (clipboardHistory.size > 15) clipboardHistory.removeAt(clipboardHistory.lastIndex)
+    }
+
+    // -------------------------------------------------------------------------
+    // iOS-STYLE EMOJI PICKER DRAWER (custom vector category icons!)
+    // -------------------------------------------------------------------------
+    private fun rebuildEmojiPanel(container: LinearLayout) {
+        val emojis = if (activeEmojiCategory == EmojiCatalog.Category.RECENT) {
+            recentEmojis
+        } else {
+            EmojiCatalog.byCategory[activeEmojiCategory].orEmpty()
         }
 
-        val pressedTop = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(pressedColor, topColor)
-        ).apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setStroke(dp(1), COLOR_LIME)
-        }
-        val pressed = LayerDrawable(arrayOf(normalLip, pressedTop)).apply {
-            setLayerInset(1, 0, dp(2), 0, dp(1))
+        val scroll = ScrollView(this).apply {
+            background = ImeUiDrawables.glassTray(this@VibeKeyInputMethodService, cornerDp = 18)
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(194)
+            ).apply { bottomMargin = dp(6) }
         }
 
-        return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), pressed)
-            addState(intArrayOf(), normal)
+        val grid = GridLayout(this).apply {
+            columnCount = 7
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        emojis.forEach { emoji ->
+            val cell = TextView(this).apply {
+                text = emoji
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f)
+                layoutParams = GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = dp(44)
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                }
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    currentInputConnection?.commitText(emoji, 1)
+                    recentEmojis.remove(emoji)
+                    recentEmojis.add(0, emoji)
+                    if (recentEmojis.size > 28) recentEmojis.removeAt(recentEmojis.lastIndex)
+                }
+            }
+            grid.addView(cell)
+        }
+        scroll.addView(grid)
+        container.addView(scroll)
+
+        // iPhone-inspired bottom category bar: [ABC] [custom icon tabs...] [Backspace]
+        val tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(42)
+            )
+        }
+        tabBar.addView(
+            makeTextActionKey(
+                label = "ABC",
+                weight = 1.4f,
+                topColor = ImeUiDrawables.COLOR_KEY_ALT,
+                lipColor = ImeUiDrawables.COLOR_KEY_ALT_LIP,
+                fg = ImeUiDrawables.COLOR_INK,
+                keyHeightDp = 40
+            ) {
+                activePanel = KeyboardPanel.KEYS
+                refreshToolbarHighlights()
+                rebuildPanel()
+            }
+        )
+        EmojiCatalog.Category.entries.forEach { cat ->
+            val selected = cat == activeEmojiCategory
+            tabBar.addView(
+                ImageButton(this).apply {
+                    setImageResource(cat.iconRes)
+                    setColorFilter(if (selected) ImeUiDrawables.COLOR_LIME else ImeUiDrawables.COLOR_MUTED)
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    contentDescription = cat.label
+                    background = if (selected) {
+                        ImeUiDrawables.glassTray(this@VibeKeyInputMethodService, cornerDp = 12)
+                    } else {
+                        null
+                    }
+                    setPadding(dp(7), dp(7), dp(7), dp(7))
+                    layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        activeEmojiCategory = cat
+                        rebuildPanel()
+                    }
+                }
+            )
+        }
+        tabBar.addView(makeBackspaceKey(weight = 1.3f, keyHeightDp = 40))
+        container.addView(tabBar)
+    }
+
+    private fun buildDrawerHeader(title: String): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(34)
+        ).apply { bottomMargin = dp(6) }
+        addView(
+            TextView(this@VibeKeyInputMethodService).apply {
+                text = title
+                setTextColor(ImeUiDrawables.COLOR_INK)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(6), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+        )
+        addView(
+            ImageButton(this@VibeKeyInputMethodService).apply {
+                setImageResource(R.drawable.ic_kb_close)
+                setColorFilter(ImeUiDrawables.COLOR_MUTED)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                contentDescription = "Back to keys"
+                background = ImeUiDrawables.glassTray(this@VibeKeyInputMethodService, cornerDp = 999)
+                setPadding(dp(7), dp(7), dp(7), dp(7))
+                layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+                setOnClickListener {
+                    activePanel = KeyboardPanel.KEYS
+                    refreshToolbarHighlights()
+                    rebuildPanel()
+                }
+            }
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // VOICE TYPING (Bangla bn-BD / English en-US via Android SpeechRecognizer)
+    // -------------------------------------------------------------------------
+    private fun toggleVoiceTyping() {
+        if (isListening) {
+            stopVoiceTyping()
+            setStatus("Voice typing stopped", ImeUiDrawables.COLOR_MUTED)
+            return
+        }
+        val hasPerm = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasPerm) {
+            setStatus("Allow Microphone in VibeKey app first", ImeUiDrawables.COLOR_MAGENTA)
+            try {
+                startActivity(
+                    Intent(this, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        putExtra(EXTRA_REQUEST_MIC, true)
+                    }
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to open MainActivity for mic permission", e)
+            }
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            setStatus("Voice typing not available on this device", ImeUiDrawables.COLOR_MAGENTA)
+            return
+        }
+
+        val localeTag = if (langMode == KeyboardLangMode.EN) "en-US" else "bn-BD"
+        try {
+            if (speechRecognizer == null) {
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            }
+            speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    isListening = true
+                    refreshToolbarHighlights()
+                    setStatus(
+                        if (localeTag == "bn-BD") "Listening বাংলা… Speak now" else "Listening English… Speak now",
+                        ImeUiDrawables.COLOR_MAGENTA
+                    )
+                }
+
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() {
+                    setStatus("Processing speech…", ImeUiDrawables.COLOR_CYAN)
+                }
+
+                override fun onError(error: Int) {
+                    isListening = false
+                    refreshToolbarHighlights()
+                    setStatus("Didn't catch that — tap mic to retry", ImeUiDrawables.COLOR_MAGENTA)
+                }
+
+                override fun onResults(results: Bundle?) {
+                    isListening = false
+                    refreshToolbarHighlights()
+                    val spoken = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                    if (!spoken.isNullOrEmpty()) {
+                        currentInputConnection?.commitText("$spoken ", 1)
+                        setStatus("Inserted: \"$spoken\"", ImeUiDrawables.COLOR_LIME)
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                    if (!partial.isNullOrBlank()) {
+                        setStatus("“$partial”", ImeUiDrawables.COLOR_CYAN)
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeTag)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            speechRecognizer?.startListening(intent)
+        } catch (e: Exception) {
+            isListening = false
+            refreshToolbarHighlights()
+            Log.e(TAG, "Voice typing failed", e)
+            setStatus("Voice typing error", ImeUiDrawables.COLOR_MAGENTA)
         }
     }
 
-    private fun adjustColorBrightness(color: Int, factor: Float): Int {
-        val a = Color.alpha(color)
-        val r = (Color.red(color) * factor).toInt().coerceIn(0, 255)
-        val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
-        val b = (Color.blue(color) * factor).toInt().coerceIn(0, 255)
-        return Color.argb(a, r, g, b)
+    private fun stopVoiceTyping() {
+        if (isListening) {
+            try {
+                speechRecognizer?.stopListening()
+            } catch (_: Exception) {
+            }
+        }
+        isListening = false
+        refreshToolbarHighlights()
     }
 
-    private fun pillButtonBg(normalColor: Int, pressedColor: Int, strokeColor: Int): Drawable {
-        val radius = dp(999).toFloat()
-        val normal = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(normalColor)
-            if (strokeColor != 0) setStroke(dp(1), strokeColor)
-        }
-        val pressed = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(pressedColor)
-            if (strokeColor != 0) setStroke(dp(1), strokeColor)
-        }
-        return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), pressed)
-            addState(intArrayOf(), normal)
+    // -------------------------------------------------------------------------
+    // LENS & AI TRANSFORM
+    // -------------------------------------------------------------------------
+    private fun handleLensToggle() {
+        val toggled = VibeKeyLensAccessibilityService.toggleOverlayIfConnected()
+        if (toggled) {
+            val showing = VibeKeyLensAccessibilityService.isOverlayVisible.value
+            refreshToolbarHighlights()
+            setStatus(
+                if (showing) "Drag the Lens over any chat message to see বাংলা" else "Lens hidden",
+                if (showing) ImeUiDrawables.COLOR_CYAN else ImeUiDrawables.COLOR_MUTED
+            )
+        } else {
+            setStatus("Enable VibeKey Screen Lens in Accessibility Settings", ImeUiDrawables.COLOR_MAGENTA)
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to open Accessibility settings", e)
+            }
         }
     }
 
     private fun triggerTransform() {
+        commitPhoneticIfActive(addSpace = false)
         val ic = currentInputConnection ?: return
         val selected = ic.getSelectedText(0)?.toString().orEmpty()
         val before = ic.getTextBeforeCursor(500, 0)?.toString().orEmpty()
@@ -625,7 +1352,7 @@ class VibeKeyInputMethodService : InputMethodService() {
         val targetText = if (selected.isNotBlank()) selected else (before + after).trim()
 
         if (targetText.isBlank()) {
-            setStatus("Type text first, then tap Translate", COLOR_MAGENTA)
+            setStatus("Type text first, then tap AI", ImeUiDrawables.COLOR_MAGENTA)
             return
         }
 
@@ -633,7 +1360,7 @@ class VibeKeyInputMethodService : InputMethodService() {
         transformButton?.isEnabled = false
         transformButton?.text = "…"
         val styleLabel = if (activeStyle == TranslateStyle.GEN_Z) "Gen-Z" else "Normal"
-        setStatus("Translating ($styleLabel)…", COLOR_CYAN)
+        setStatus("Translating ($styleLabel)…", ImeUiDrawables.COLOR_CYAN)
 
         val useSelection = selected.isNotBlank()
         val beforeLen = before.length
@@ -662,18 +1389,18 @@ class VibeKeyInputMethodService : InputMethodService() {
                     TransformMode.EN_TO_BN -> "EN → বাংলা"
                 }
                 val speedText = if (result.latencyMs == 0L) "instant" else "${result.latencyMs} ms"
-                setStatus("$modeLabel • $speedText", COLOR_LIME)
+                setStatus("$modeLabel • $speedText", ImeUiDrawables.COLOR_LIME)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "IME transform timed out", e)
-                setStatus("Timed out. Try again.", COLOR_MAGENTA)
+                setStatus("Timed out. Try again.", ImeUiDrawables.COLOR_MAGENTA)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "IME transform failed", e)
-                setStatus(e.localizedMessage ?: "Translate failed", COLOR_MAGENTA)
+                setStatus(e.localizedMessage ?: "Translate failed", ImeUiDrawables.COLOR_MAGENTA)
             } finally {
                 transformButton?.isEnabled = true
-                transformButton?.text = "Translate"
+                transformButton?.text = "AI"
             }
         }
     }
@@ -689,7 +1416,7 @@ class VibeKeyInputMethodService : InputMethodService() {
         lastUndoBefore = null
         lastUndoAfter = null
         undoButton?.visibility = View.GONE
-        setStatus("Reverted original text", COLOR_MUTED)
+        setStatus("Reverted original text", ImeUiDrawables.COLOR_MUTED)
     }
 
     private fun switchToOtherKeyboard() {
@@ -709,33 +1436,5 @@ class VibeKeyInputMethodService : InputMethodService() {
         statusView?.setTextColor(color)
     }
 
-    private fun dp(value: Int): Int =
-        TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            resources.displayMetrics
-        ).toInt()
-
-    private companion object {
-        val COLOR_BG_TOP = Color.parseColor("#0D0F17")
-        val COLOR_BG_BOTTOM = Color.parseColor("#08090E")
-        val COLOR_PILL_TRACK = Color.parseColor("#131620")
-        val COLOR_KEY = Color.parseColor("#212636")
-        val COLOR_KEY_LIP = Color.parseColor("#11141E")
-        val COLOR_KEY_ALT = Color.parseColor("#161A26")
-        val COLOR_KEY_ALT_LIP = Color.parseColor("#0B0D14")
-        val COLOR_KEY_PRESS = Color.parseColor("#323A52")
-        val COLOR_BORDER = Color.parseColor("#262C3E")
-        val COLOR_CYAN_BORDER = Color.parseColor("#6642C5FF")
-        val COLOR_LIME = Color.parseColor("#C9FF3B")
-        val COLOR_LIME_LIP = Color.parseColor("#7AA318")
-        val COLOR_LIME_PRESS = Color.parseColor("#D8FF70")
-        val COLOR_LIME_TEXT = Color.parseColor("#141D00")
-        val COLOR_CYAN = Color.parseColor("#42C5FF")
-        val COLOR_CYAN_LIP = Color.parseColor("#1B7AA8")
-        val COLOR_MAGENTA = Color.parseColor("#FF6492")
-        val COLOR_INK = Color.parseColor("#F5F7FC")
-        val COLOR_MUTED = Color.parseColor("#9AA3B8")
-        val COLOR_DARK_TEXT = Color.parseColor("#090A0F")
-    }
+    private fun dp(value: Int): Int = ImeUiDrawables.dp(this, value)
 }

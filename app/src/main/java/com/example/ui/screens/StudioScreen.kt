@@ -1,9 +1,18 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -18,9 +27,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,26 +50,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.DataObject
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -97,7 +98,9 @@ import com.example.ui.components.ModePillBadge
 import com.example.ui.components.StyleSegmentedBar
 import com.example.ui.components.TranslationShimmer
 import com.example.ui.components.VibeBrandMark
+import com.example.ui.components.claySurface
 import com.example.ui.components.containsBengaliScript
+import com.example.ui.components.glassPanel
 import com.example.ui.theme.NotoSansBengaliFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
@@ -131,6 +134,95 @@ fun StudioScreen(
         }
     }
 
+    var isListening by remember { mutableStateOf(false) }
+    var voiceStatus by remember { mutableStateOf<String?>(null) }
+    val speechRecognizer = remember(context) {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        } else {
+            null
+        }
+    }
+
+    DisposableEffect(speechRecognizer) {
+        onDispose {
+            try {
+                speechRecognizer?.destroy()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    val startVoiceCapture: () -> Unit = {
+        if (speechRecognizer == null) {
+            voiceStatus = context.getString(R.string.voice_unavailable)
+        } else {
+            speechRecognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    isListening = true
+                    voiceStatus = context.getString(R.string.voice_listening)
+                }
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() {
+                    isListening = false
+                }
+                override fun onError(error: Int) {
+                    isListening = false
+                    voiceStatus = null
+                }
+                override fun onResults(results: Bundle?) {
+                    isListening = false
+                    voiceStatus = null
+                    val spoken = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                    if (!spoken.isNullOrEmpty()) {
+                        val merged = if (studioState.inputText.isBlank()) {
+                            spoken
+                        } else {
+                            "${studioState.inputText.trimEnd()} $spoken"
+                        }
+                        onInputChanged(merged)
+                    }
+                }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                    if (!partial.isNullOrBlank()) {
+                        voiceStatus = "“$partial”"
+                    }
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-BD")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            }
+            try {
+                speechRecognizer.startListening(intent)
+            } catch (_: Exception) {
+                isListening = false
+                voiceStatus = context.getString(R.string.voice_unavailable)
+            }
+        }
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startVoiceCapture()
+        } else {
+            voiceStatus = context.getString(R.string.voice_permission_needed)
+        }
+    }
+
     val showJson = studioState.jsonExpandedOverride ?: settings.showJsonPreview
     val isLoading = studioState.transformState is TransformUiState.Loading
     val inputHasBengali = remember(studioState.inputText) {
@@ -141,79 +233,23 @@ fun StudioScreen(
     val cyan = MaterialTheme.colorScheme.secondary
     val magenta = MaterialTheme.colorScheme.tertiary
 
-    val styleAccent by animateColorAsState(
-        targetValue = if (studioState.selectedStyle == TranslateStyle.GEN_Z) lime else cyan,
-        animationSpec = tween(durationMillis = 380),
-        label = "ambient_accent"
-    )
-    val styleSecondaryAccent by animateColorAsState(
-        targetValue = if (studioState.selectedStyle == TranslateStyle.GEN_Z) cyan else lime,
-        animationSpec = tween(durationMillis = 380),
-        label = "ambient_secondary"
-    )
-    val styleOnAccent by animateColorAsState(
-        targetValue = if (studioState.selectedStyle == TranslateStyle.GEN_Z) {
-            MaterialTheme.colorScheme.onPrimary
-        } else {
-            MaterialTheme.colorScheme.onSecondary
-        },
-        animationSpec = tween(durationMillis = 360),
-        label = "on_ambient_accent"
-    )
+    val styleAccent = lime
+    val styleSecondaryAccent = cyan
+    val styleOnAccent = MaterialTheme.colorScheme.onPrimary
 
-    // Subtle breathing aura motion behind the studio
-    val auraTransition = rememberInfiniteTransition(label = "aura")
-    val orbDrift by auraTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orb_drift"
-    )
-
+    // Subtle calm ambient backdrop (no loud neon orbs)
     Box(
         modifier = modifier
             .fillMaxSize()
             .drawBehind {
-                // Primary breathing light orb
-                val orb1Center = Offset(
-                    x = size.width * (0.24f + 0.14f * orbDrift),
-                    y = size.height * (0.06f + 0.04f * orbDrift)
-                )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(styleAccent.copy(alpha = 0.15f), Color.Transparent),
-                        center = orb1Center,
+                        colors = listOf(styleAccent.copy(alpha = 0.08f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.08f),
                         radius = size.width * 0.72f
                     ),
                     radius = size.width * 0.72f,
-                    center = orb1Center
-                )
-                // Secondary atmospheric orb
-                val orb2Center = Offset(
-                    x = size.width * (0.86f - 0.12f * orbDrift),
-                    y = size.height * (0.22f - 0.05f * orbDrift)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(styleSecondaryAccent.copy(alpha = 0.10f), Color.Transparent),
-                        center = orb2Center,
-                        radius = size.width * 0.65f
-                    ),
-                    radius = size.width * 0.65f,
-                    center = orb2Center
-                )
-                // Whisper magenta glow at bottom edge
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(magenta.copy(alpha = 0.05f), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.92f),
-                        radius = size.width * 0.75f
-                    ),
-                    radius = size.width * 0.75f,
-                    center = Offset(size.width * 0.5f, size.height * 0.92f)
+                    center = Offset(size.width * 0.5f, size.height * 0.08f)
                 )
             }
     ) {
@@ -228,9 +264,9 @@ fun StudioScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 680.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                // Flagship luminous header
+                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -248,50 +284,48 @@ fun StudioScreen(
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 23.sp,
-                                    letterSpacing = (-0.6).sp,
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.onBackground,
-                                            styleAccent
-                                        )
-                                    )
+                                    letterSpacing = (-0.4).sp,
+                                    color = MaterialTheme.colorScheme.onBackground
                                 )
                             )
                             Text(
                                 text = stringResource(R.string.studio_subtitle),
                                 style = MaterialTheme.typography.bodySmall.copy(letterSpacing = 0.3.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                             )
                         }
                     }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (settings.autoTransform) {
-                                styleAccent.copy(alpha = 0.14f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f)
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (settings.autoTransform) {
-                                    styleAccent.copy(alpha = 0.45f)
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant
-                                }
-                            ),
+                        // Frosted Glass Live pill
+                        Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(999.dp))
+                                .then(
+                                    if (settings.autoTransform) {
+                                        Modifier.claySurface(
+                                            baseColor = styleAccent.copy(alpha = 0.25f),
+                                            cornerRadius = 999.dp,
+                                            elevation = 6.dp,
+                                            highlightAlpha = 0.3f
+                                        )
+                                    } else {
+                                        Modifier.glassPanel(
+                                            shape = RoundedCornerShape(999.dp),
+                                            accentGlow = styleAccent,
+                                            alpha = 0.52f,
+                                            elevation = 4.dp
+                                        )
+                                    }
+                                )
                                 .clickable { onToggleAutoTransform(!settings.autoTransform) }
                                 .testTag("toggle_live_mode")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -301,7 +335,7 @@ fun StudioScreen(
                                         .clip(CircleShape)
                                         .background(
                                             if (settings.autoTransform) styleAccent
-                                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                                         )
                                 )
                                 Text(
@@ -309,64 +343,59 @@ fun StudioScreen(
                                         if (settings.autoTransform) R.string.live_indicator else R.string.manual_indicator
                                     ),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (settings.autoTransform) {
-                                        styleAccent
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
+                                    color = if (settings.autoTransform) styleAccent else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
 
-                        IconButton(
-                            onClick = onToggleJsonPreview,
-                            modifier = Modifier.testTag("toggle_json_button")
+                        // Frosted Glass JSON toggle circle
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(42.dp)
+                                .glassPanel(
+                                    shape = CircleShape,
+                                    accentGlow = if (showJson) cyan else MaterialTheme.colorScheme.outlineVariant,
+                                    alpha = 0.52f,
+                                    elevation = 4.dp
+                                )
+                                .clickable(onClick = onToggleJsonPreview)
+                                .testTag("toggle_json_button"),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DataObject,
+                                painter = painterResource(R.drawable.ic_ui_code),
                                 contentDescription = stringResource(R.string.cd_toggle_json),
-                                tint = if (showJson) cyan else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                modifier = Modifier.size(20.dp)
+                                tint = if (showJson) cyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
                 }
 
-                // Sculpted 2-option Pill Toggle: Gen-Z | Normal English
+                // Glass Track + Puffy 3D Clay Knob Style Switch
                 StyleSegmentedBar(
                     selected = studioState.selectedStyle,
                     onSelect = onStyleSelected
                 )
 
-                // Iridescent-Border Glass Input Card
+                // Hero Frosted Glass Input Card
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                                    MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.98f)
-                                )
-                            )
-                        )
-                        .border(
-                            width = 1.2.dp,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    styleAccent.copy(alpha = if (studioState.inputText.isNotBlank()) 0.55f else 0.28f),
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                    styleSecondaryAccent.copy(alpha = 0.22f)
-                                )
-                            ),
-                            shape = RoundedCornerShape(30.dp)
+                        .glassPanel(
+                            shape = RoundedCornerShape(32.dp),
+                            accentGlow = styleAccent,
+                            secondaryGlow = styleSecondaryAccent,
+                            borderWidth = 1.2.dp,
+                            alpha = 0.60f,
+                            elevation = 16.dp
                         )
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 22.dp, end = 14.dp, top = 12.dp, bottom = 16.dp)
+                            .padding(start = 22.dp, end = 14.dp, top = 12.dp, bottom = 18.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -374,11 +403,45 @@ fun StudioScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = stringResource(R.string.input_label),
+                                text = voiceStatus ?: stringResource(R.string.input_label),
                                 style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.6.sp),
-                                color = styleAccent.copy(alpha = 0.8f)
+                                color = if (isListening) magenta else styleAccent.copy(alpha = 0.9f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                // Voice Typing Mic Button
+                                IconButton(
+                                    onClick = {
+                                        if (isListening) {
+                                            try {
+                                                speechRecognizer?.stopListening()
+                                            } catch (_: Exception) {
+                                            }
+                                            isListening = false
+                                            voiceStatus = null
+                                        } else {
+                                            val hasPerm = ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.RECORD_AUDIO
+                                            ) == PackageManager.PERMISSION_GRANTED
+                                            if (hasPerm) {
+                                                startVoiceCapture()
+                                            } else {
+                                                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("studio_mic_button")
+                                ) {
+                                    Icon(
+                                        painter = painterResource(if (isListening) R.drawable.ic_ui_stop else R.drawable.ic_kb_mic),
+                                        contentDescription = stringResource(R.string.cd_voice_typing),
+                                        tint = if (isListening) magenta else styleAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                                 IconButton(
                                     onClick = {
                                         val clipText = clipboard?.primaryClip
@@ -392,9 +455,9 @@ fun StudioScreen(
                                     modifier = Modifier.testTag("paste_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.ContentPaste,
+                                        painter = painterResource(R.drawable.ic_kb_paste),
                                         contentDescription = stringResource(R.string.cd_paste_input),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -418,7 +481,7 @@ fun StudioScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 114.dp)
-                                .padding(end = 8.dp, top = 6.dp, bottom = 14.dp)
+                                .padding(end = 8.dp, top = 6.dp, bottom = 16.dp)
                         ) {
                             if (studioState.inputText.isEmpty()) {
                                 Text(
@@ -428,18 +491,14 @@ fun StudioScreen(
                                         fontSize = 20.sp,
                                         lineHeight = 29.sp
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
                                 )
                             }
                             BasicTextField(
                                 value = studioState.inputText,
                                 onValueChange = onInputChanged,
                                 textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                    fontFamily = if (inputHasBengali) {
-                                        NotoSansBengaliFontFamily
-                                    } else {
-                                        PlusJakartaSansFontFamily
-                                    },
+                                    fontFamily = if (inputHasBengali) NotoSansBengaliFontFamily else PlusJakartaSansFontFamily,
                                     fontSize = 21.sp,
                                     lineHeight = 30.sp,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -452,24 +511,17 @@ fun StudioScreen(
                             )
                         }
 
-                        // Sculpted Luminous Gradient Translate Button
+                        // Puffy 3D Clay Translate Button
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(end = 8.dp)
                                 .defaultMinSize(minHeight = 56.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            styleAccent,
-                                            if (studioState.selectedStyle == TranslateStyle.GEN_Z) {
-                                                styleAccent.copy(alpha = 0.88f)
-                                            } else {
-                                                styleAccent.copy(alpha = 0.9f)
-                                            }
-                                        )
-                                    )
+                                .claySurface(
+                                    baseColor = styleAccent,
+                                    cornerRadius = 22.dp,
+                                    elevation = 12.dp,
+                                    highlightAlpha = 0.52f
                                 )
                                 .clickable(enabled = !isLoading, onClick = onTransformClicked)
                                 .testTag("transform_button"),
@@ -488,11 +540,13 @@ fun StudioScreen(
                                     )
                                 } else {
                                     Icon(
-                                        imageVector = if (studioState.selectedStyle == TranslateStyle.GEN_Z) {
-                                            Icons.Rounded.AutoAwesome
-                                        } else {
-                                            Icons.Rounded.Translate
-                                        },
+                                        painter = painterResource(
+                                            if (studioState.selectedStyle == TranslateStyle.GEN_Z) {
+                                                R.drawable.ic_ui_sparkles
+                                            } else {
+                                                R.drawable.ic_ui_translate
+                                            }
+                                        ),
                                         contentDescription = null,
                                         tint = styleOnAccent,
                                         modifier = Modifier.size(20.dp)
@@ -514,7 +568,7 @@ fun StudioScreen(
                     }
                 }
 
-                // Editorial Result Area
+                // Result Frosted Glass Area
                 AnimatedContent(
                     targetState = studioState.transformState,
                     transitionSpec = {
@@ -532,14 +586,14 @@ fun StudioScreen(
                                 Text(
                                     text = stringResource(R.string.starter_phrases_label),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                                     modifier = Modifier.padding(start = 4.dp)
                                 )
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(DEFAULT_STARTER_PHRASES, key = { it.id }) { phrase ->
-                                        MinimalStarterPill(
+                                        ClayGlassStarterPill(
                                             phrase = phrase,
                                             onClick = { onStarterSelected(phrase.text) }
                                         )
@@ -552,17 +606,11 @@ fun StudioScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(30.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                    .border(
-                                        1.dp,
-                                        Brush.linearGradient(
-                                            listOf(
-                                                styleAccent.copy(alpha = 0.4f),
-                                                styleSecondaryAccent.copy(alpha = 0.25f)
-                                            )
-                                        ),
-                                        RoundedCornerShape(30.dp)
+                                    .glassPanel(
+                                        shape = RoundedCornerShape(30.dp),
+                                        accentGlow = styleAccent,
+                                        secondaryGlow = styleSecondaryAccent,
+                                        alpha = 0.54f
                                     )
                                     .padding(24.dp)
                             ) {
@@ -578,30 +626,32 @@ fun StudioScreen(
                         }
 
                         is TransformUiState.Error -> {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(24.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .glassPanel(
+                                        shape = RoundedCornerShape(26.dp),
+                                        accentGlow = MaterialTheme.colorScheme.error,
+                                        secondaryGlow = MaterialTheme.colorScheme.tertiary,
+                                        alpha = 0.65f
+                                    )
+                                    .padding(18.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(
                                         verticalAlignment = Alignment.Top,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.ErrorOutline,
+                                            painter = painterResource(R.drawable.ic_ui_error),
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                                            tint = MaterialTheme.colorScheme.error,
                                             modifier = Modifier.size(20.dp)
                                         )
                                         Text(
                                             text = state.message,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -613,10 +663,7 @@ fun StudioScreen(
                                             onClick = onDismissError,
                                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                         ) {
-                                            Text(
-                                                text = stringResource(R.string.cancel),
-                                                color = MaterialTheme.colorScheme.onErrorContainer
-                                            )
+                                            Text(stringResource(R.string.cancel))
                                         }
                                         TextButton(
                                             onClick = onTransformClicked,
@@ -627,14 +674,10 @@ fun StudioScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.Refresh,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onErrorContainer,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = stringResource(R.string.retry),
-                                                color = MaterialTheme.colorScheme.onErrorContainer
-                                            )
+                                            Text(stringResource(R.string.retry))
                                         }
                                     }
                                 }
@@ -654,25 +697,13 @@ fun StudioScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(30.dp))
-                                        .background(
-                                            Brush.verticalGradient(
-                                                colors = listOf(
-                                                    cardAccent.copy(alpha = 0.09f),
-                                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                                )
-                                            )
-                                        )
-                                        .border(
-                                            width = 1.2.dp,
-                                            brush = Brush.linearGradient(
-                                                colors = listOf(
-                                                    cardAccent.copy(alpha = 0.52f),
-                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                                    magenta.copy(alpha = 0.2f)
-                                                )
-                                            ),
-                                            shape = RoundedCornerShape(30.dp)
+                                        .glassPanel(
+                                            shape = RoundedCornerShape(32.dp),
+                                            accentGlow = cardAccent,
+                                            secondaryGlow = magenta,
+                                            borderWidth = 1.2.dp,
+                                            alpha = 0.62f,
+                                            elevation = 16.dp
                                         )
                                         .padding(24.dp)
                                 ) {
@@ -689,18 +720,14 @@ fun StudioScreen(
                                             Text(
                                                 text = if (state.result.latencyMs == 0L) "instant" else "${state.result.latencyMs} ms",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = cardAccent.copy(alpha = 0.85f)
+                                                color = cardAccent
                                             )
                                         }
 
                                         Text(
                                             text = state.result.output,
                                             style = MaterialTheme.typography.headlineSmall.copy(
-                                                fontFamily = if (isBangla) {
-                                                    NotoSansBengaliFontFamily
-                                                } else {
-                                                    PlusJakartaSansFontFamily
-                                                },
+                                                fontFamily = if (isBangla) NotoSansBengaliFontFamily else PlusJakartaSansFontFamily,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = if (isBangla) 24.sp else 23.sp,
                                                 lineHeight = if (isBangla) 35.sp else 31.sp
@@ -734,20 +761,16 @@ fun StudioScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Surface(
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = if (copiedOutput) {
-                                                    cardAccent.copy(alpha = 0.22f)
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                                },
-                                                border = BorderStroke(
-                                                    1.dp,
-                                                    if (copiedOutput) cardAccent.copy(alpha = 0.5f) else Color.Transparent
-                                                ),
+                                            // Puffy Clay Copy Pill
+                                            Box(
                                                 modifier = Modifier
                                                     .minimumInteractiveComponentSize()
-                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .claySurface(
+                                                        baseColor = if (copiedOutput) cardAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                        cornerRadius = 999.dp,
+                                                        elevation = 6.dp,
+                                                        highlightAlpha = if (copiedOutput) 0.45f else 0.2f
+                                                    )
                                                     .clickable {
                                                         clipboard?.setPrimaryClip(
                                                             ClipData.newPlainText(
@@ -759,55 +782,95 @@ fun StudioScreen(
                                                     }
                                                     .testTag("copy_output_button")
                                             ) {
+                                                val copyFg = if (copiedOutput) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                }
                                                 Row(
-                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
-                                                    Icon(
-                                                        imageVector = if (copiedOutput) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                                        contentDescription = stringResource(R.string.cd_copy_output),
-                                                        tint = if (copiedOutput) cardAccent else MaterialTheme.colorScheme.onSurface,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
+                                                    if (copiedOutput) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = stringResource(R.string.cd_copy_output),
+                                                            tint = copyFg,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.ic_kb_copy),
+                                                            contentDescription = stringResource(R.string.cd_copy_output),
+                                                            tint = copyFg,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
                                                     Text(
                                                         text = stringResource(
                                                             if (copiedOutput) R.string.action_copied else R.string.action_copy
                                                         ),
-                                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                                                        color = if (copiedOutput) cardAccent else MaterialTheme.colorScheme.onSurface
+                                                        style = MaterialTheme.typography.labelLarge.copy(
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        ),
+                                                        color = copyFg
                                                     )
                                                 }
                                             }
 
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                IconButton(
-                                                    onClick = onSwapOutputToInput,
-                                                    modifier = Modifier.testTag("swap_button")
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .size(44.dp)
+                                                        .glassPanel(
+                                                            shape = CircleShape,
+                                                            accentGlow = cardAccent,
+                                                            alpha = 0.55f,
+                                                            elevation = 4.dp
+                                                        )
+                                                        .clickable(onClick = onSwapOutputToInput)
+                                                        .testTag("swap_button"),
+                                                    contentAlignment = Alignment.Center
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Rounded.SwapVert,
+                                                        painter = painterResource(R.drawable.ic_ui_swap),
                                                         contentDescription = stringResource(R.string.cd_swap_to_input),
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        tint = MaterialTheme.colorScheme.onSurface,
                                                         modifier = Modifier.size(20.dp)
                                                     )
                                                 }
-                                                IconButton(
-                                                    onClick = {
-                                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                                            type = "text/plain"
-                                                            putExtra(Intent.EXTRA_TEXT, state.result.output)
-                                                        }
-                                                        context.startActivity(
-                                                            Intent.createChooser(sendIntent, "Share via")
+                                                Box(
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .size(44.dp)
+                                                        .glassPanel(
+                                                            shape = CircleShape,
+                                                            accentGlow = cyan,
+                                                            alpha = 0.55f,
+                                                            elevation = 4.dp
                                                         )
-                                                    },
-                                                    modifier = Modifier.testTag("share_output_button")
+                                                        .clickable {
+                                                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                                type = "text/plain"
+                                                                putExtra(Intent.EXTRA_TEXT, state.result.output)
+                                                            }
+                                                            context.startActivity(
+                                                                Intent.createChooser(sendIntent, "Share via")
+                                                            )
+                                                        }
+                                                        .testTag("share_output_button"),
+                                                    contentAlignment = Alignment.Center
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Rounded.Share,
                                                         contentDescription = stringResource(R.string.cd_share_output),
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        tint = MaterialTheme.colorScheme.onSurface,
                                                         modifier = Modifier.size(19.dp)
                                                     )
                                                 }
@@ -816,11 +879,9 @@ fun StudioScreen(
                                     }
                                 }
 
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(DEFAULT_STARTER_PHRASES, key = { it.id }) { phrase ->
-                                        MinimalStarterPill(
+                                        ClayGlassStarterPill(
                                             phrase = phrase,
                                             onClick = { onStarterSelected(phrase.text) }
                                         )
@@ -838,7 +899,7 @@ fun StudioScreen(
 }
 
 @Composable
-private fun MinimalStarterPill(
+private fun ClayGlassStarterPill(
     phrase: StarterPhrase,
     onClick: () -> Unit
 ) {
@@ -848,27 +909,33 @@ private fun MinimalStarterPill(
     } else {
         MaterialTheme.colorScheme.secondary
     }
-    Surface(
+    Box(
         modifier = Modifier
             .widthIn(max = 250.dp)
             .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(999.dp))
+            .glassPanel(
+                shape = RoundedCornerShape(999.dp),
+                accentGlow = dotColor,
+                alpha = 0.52f,
+                elevation = 4.dp
+            )
             .clickable(onClick = onClick)
-            .testTag("starter_${phrase.id}"),
-        shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            .testTag("starter_${phrase.id}")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(dotColor)
+                    .size(7.dp)
+                    .claySurface(
+                        baseColor = dotColor,
+                        cornerRadius = 999.dp,
+                        elevation = 2.dp,
+                        highlightAlpha = 0.5f
+                    )
             )
             Text(
                 text = phrase.text,
@@ -876,7 +943,7 @@ private fun MinimalStarterPill(
                     fontFamily = if (isBengali) NotoSansBengaliFontFamily else PlusJakartaSansFontFamily,
                     fontSize = 13.sp
                 ),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

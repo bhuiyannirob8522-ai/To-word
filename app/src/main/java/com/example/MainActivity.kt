@@ -1,54 +1,59 @@
 package com.example
 
+import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ime.EXTRA_REQUEST_MIC
 import com.example.ui.VibeKeyViewModel
+import com.example.ui.components.claySurface
+import com.example.ui.components.glassPanel
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.KeyboardSetupScreen
 import com.example.ui.screens.StudioScreen
@@ -56,26 +61,22 @@ import com.example.ui.theme.VibeKeyTheme
 
 enum class VibeTab(
     val labelRes: Int,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
+    val iconRes: Int,
     val testTag: String
 ) {
     STUDIO(
         labelRes = R.string.nav_studio,
-        selectedIcon = Icons.Rounded.AutoAwesome,
-        unselectedIcon = Icons.Outlined.AutoAwesome,
+        iconRes = R.drawable.ic_ui_sparkles,
         testTag = "nav_studio"
     ),
     HISTORY(
         labelRes = R.string.nav_history,
-        selectedIcon = Icons.Rounded.History,
-        unselectedIcon = Icons.Outlined.History,
+        iconRes = R.drawable.ic_kb_clock,
         testTag = "nav_history"
     ),
     KEYBOARD(
         labelRes = R.string.nav_keyboard,
-        selectedIcon = Icons.Rounded.Keyboard,
-        unselectedIcon = Icons.Outlined.Keyboard,
+        iconRes = R.drawable.ic_ui_keyboard,
         testTag = "nav_keyboard"
     )
 }
@@ -89,9 +90,20 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
+        val requestMicOnLaunch = intent?.getBooleanExtra(EXTRA_REQUEST_MIC, false) == true
+
         setContent {
             val viewModel: VibeKeyViewModel = viewModel()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val micPermLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { /* Result handled automatically by Android permission state */ }
+
+            LaunchedEffect(requestMicOnLaunch) {
+                if (requestMicOnLaunch) {
+                    micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
 
             VibeKeyTheme(themePreference = settings.themePreference) {
                 VibeKeyApp(viewModel = viewModel)
@@ -122,45 +134,10 @@ private fun VibeKeyApp(viewModel: VibeKeyViewModel) {
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
                 if (!useRail) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f),
-                                            Color.Transparent
-                                        )
-                                    )
-                                )
-                        )
-                        NavigationBar(
-                            windowInsets = WindowInsets.navigationBars,
-                            containerColor = MaterialTheme.colorScheme.background,
-                            tonalElevation = 0.dp
-                        ) {
-                            VibeTab.entries.forEach { tab ->
-                                val selected = currentTab == tab
-                                val label = stringResource(tab.labelRes)
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { currentTab = tab },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = label
-                                        )
-                                    },
-                                    label = { Text(label) },
-                                    modifier = Modifier.testTag(tab.testTag)
-                                )
-                            }
-                        }
-                    }
+                    FloatingClayGlassDock(
+                        currentTab = currentTab,
+                        onSelectTab = { currentTab = it }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -172,8 +149,17 @@ private fun VibeKeyApp(viewModel: VibeKeyViewModel) {
             ) {
                 if (useRail) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+                        containerColor = Color.Transparent,
+                        modifier = Modifier
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(start = 10.dp, top = 12.dp, bottom = 12.dp)
+                            .glassPanel(
+                                shape = RoundedCornerShape(28.dp),
+                                accentGlow = MaterialTheme.colorScheme.primary,
+                                secondaryGlow = MaterialTheme.colorScheme.secondary,
+                                alpha = 0.62f,
+                                elevation = 14.dp
+                            )
                     ) {
                         VibeTab.entries.forEach { tab ->
                             val selected = currentTab == tab
@@ -183,7 +169,7 @@ private fun VibeKeyApp(viewModel: VibeKeyViewModel) {
                                 onClick = { currentTab = tab },
                                 icon = {
                                     Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        painter = painterResource(tab.iconRes),
                                         contentDescription = label
                                     )
                                 },
@@ -245,6 +231,86 @@ private fun VibeKeyApp(viewModel: VibeKeyViewModel) {
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingClayGlassDock(
+    currentTab: VibeTab,
+    onSelectTab: (VibeTab) -> Unit
+) {
+    val primaryGlow = MaterialTheme.colorScheme.primary
+    val secondaryGlow = MaterialTheme.colorScheme.secondary
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .glassPanel(
+                    shape = RoundedCornerShape(30.dp),
+                    accentGlow = primaryGlow,
+                    secondaryGlow = secondaryGlow,
+                    borderWidth = 1.25.dp,
+                    alpha = 0.72f,
+                    elevation = 16.dp
+                )
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            VibeTab.entries.forEach { tab ->
+                val selected = currentTab == tab
+                val label = stringResource(tab.labelRes)
+                val activeColor = MaterialTheme.colorScheme.primary
+                val activeText = MaterialTheme.colorScheme.onPrimary
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .then(
+                            if (selected) {
+                                Modifier.claySurface(
+                                    baseColor = activeColor,
+                                    cornerRadius = 22.dp,
+                                    elevation = 10.dp,
+                                    highlightAlpha = 0.44f
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .clickable { onSelectTab(tab) }
+                        .padding(vertical = 8.dp, horizontal = 6.dp)
+                        .testTag(tab.testTag),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(tab.iconRes),
+                        contentDescription = label,
+                        tint = if (selected) activeText else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (selected) activeText else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
                 }
             }
         }

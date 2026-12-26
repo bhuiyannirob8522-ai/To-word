@@ -10,7 +10,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -33,24 +32,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -81,7 +76,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.AppSettings
 import com.example.data.ExplainUiState
@@ -90,6 +84,8 @@ import com.example.ime.VibeKeyLensAccessibilityService
 import com.example.ui.KeyboardStatus
 import com.example.ui.components.StyleSegmentedBar
 import com.example.ui.components.TranslationShimmer
+import com.example.ui.components.claySurface
+import com.example.ui.components.glassPanel
 import com.example.ui.theme.NotoSansBengaliFontFamily
 import com.example.ui.theme.ThemePreference
 import kotlin.math.roundToInt
@@ -137,145 +133,212 @@ fun KeyboardSetupScreen(
         null
     }
 
-    Column(
+    val primaryGlow = MaterialTheme.colorScheme.primary
+    val secondaryGlow = MaterialTheme.colorScheme.secondary
+    val tertiaryGlow = MaterialTheme.colorScheme.tertiary
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primaryGlow.copy(alpha = 0.06f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.08f),
+                        radius = size.maxDimension * 0.55f
+                    ),
+                    center = Offset(size.width * 0.5f, size.height * 0.08f),
+                    radius = size.maxDimension * 0.55f
+                )
+            },
+        contentAlignment = Alignment.TopCenter
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 680.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                Column {
-                    Text(
-                        text = stringResource(R.string.setup_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = stringResource(R.string.setup_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
-                    onClick = onRefreshStatus,
-                    modifier = Modifier.testTag("refresh_keyboard_status_button")
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.cd_refresh_status),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // Hero Artwork Card
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    AsyncImage(
-                        model = R.drawable.img_keyboard_hero_pro_1798288483634,
-                        contentDescription = stringResource(R.string.setup_hero_cd),
-                        placeholder = previewPainter,
-                        error = previewPainter,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
-                    )
+                    Column {
+                        Text(
+                            text = stringResource(R.string.setup_title),
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = stringResource(R.string.setup_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Box(
                         modifier = Modifier
-                            .matchParentSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, Color(0xD9090A0F))
-                                )
+                            .minimumInteractiveComponentSize()
+                            .size(44.dp)
+                            .glassPanel(
+                                shape = CircleShape,
+                                accentGlow = secondaryGlow,
+                                secondaryGlow = primaryGlow,
+                                alpha = 0.6f,
+                                elevation = 6.dp
                             )
-                    )
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .clickable(onClick = onRefreshStatus)
+                            .testTag("refresh_keyboard_status_button"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            keyboardStatus.isSelected -> MaterialTheme.colorScheme.primary
-                                            keyboardStatus.isEnabled -> MaterialTheme.colorScheme.secondary
-                                            else -> MaterialTheme.colorScheme.tertiary
-                                        }
-                                    )
-                            )
-                            Text(
-                                text = when {
-                                    keyboardStatus.isSelected -> stringResource(R.string.setup_status_active)
-                                    keyboardStatus.isEnabled -> stringResource(R.string.setup_status_enabled)
-                                    else -> stringResource(R.string.setup_status_off)
-                                },
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White
-                            )
-                        }
                         Icon(
-                            imageVector = if (keyboardStatus.isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.Keyboard,
-                            contentDescription = null,
-                            tint = if (keyboardStatus.isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f)
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.cd_refresh_status),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
-            }
 
-            // Draggable Bangla Screen Lens Card
-            ScreenLensCard(
-                isLensEnabled = keyboardStatus.isLensEnabled,
-                isOverlayShowing = isOverlayShowing,
-                previewState = lensPreviewState,
-                onEnableLens = {
-                    context.startActivity(
-                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK
+                // Hero Artwork inside Frosted Glass Bezel
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassPanel(
+                            shape = RoundedCornerShape(30.dp),
+                            accentGlow = primaryGlow,
+                            secondaryGlow = secondaryGlow,
+                            borderWidth = 1.4.dp,
+                            alpha = 0.55f,
+                            elevation = 16.dp
                         )
-                    )
-                },
-                onToggleFloatingLens = {
-                    VibeKeyLensAccessibilityService.toggleOverlayIfConnected()
-                },
-                onExplainSample = onExplainPreviewMessage
-            )
+                        .padding(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.img_keyboard_hero_pro_1798288483634),
+                            contentDescription = stringResource(R.string.setup_hero_cd),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, Color(0xBB090A0F))
+                                    )
+                                )
+                        )
+                        // Frosted glass bottom status pill
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(12.dp)
+                                .glassPanel(
+                                    shape = RoundedCornerShape(18.dp),
+                                    accentGlow = when {
+                                        keyboardStatus.isSelected -> primaryGlow
+                                        keyboardStatus.isEnabled -> secondaryGlow
+                                        else -> tertiaryGlow
+                                    },
+                                    alpha = 0.58f,
+                                    elevation = 8.dp
+                                )
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(11.dp)
+                                        .claySurface(
+                                            baseColor = when {
+                                                keyboardStatus.isSelected -> primaryGlow
+                                                keyboardStatus.isEnabled -> secondaryGlow
+                                                else -> tertiaryGlow
+                                            },
+                                            cornerRadius = 999.dp,
+                                            elevation = 4.dp,
+                                            highlightAlpha = 0.5f
+                                        )
+                                )
+                                Text(
+                                    text = when {
+                                        keyboardStatus.isSelected -> stringResource(R.string.setup_status_active)
+                                        keyboardStatus.isEnabled -> stringResource(R.string.setup_status_enabled)
+                                        else -> stringResource(R.string.setup_status_off)
+                                    },
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White
+                                )
+                            }
+                            if (keyboardStatus.isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = primaryGlow
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_ui_keyboard),
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.9f)
+                                )
+                            }
+                        }
+                    }
+                }
 
-            // Keyboard Activation Steps
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
+                // Draggable Bangla Screen Lens Card
+                ScreenLensCard(
+                    isLensEnabled = keyboardStatus.isLensEnabled,
+                    isOverlayShowing = isOverlayShowing,
+                    previewState = lensPreviewState,
+                    onEnableLens = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK
+                            )
+                        )
+                    },
+                    onToggleFloatingLens = {
+                        VibeKeyLensAccessibilityService.toggleOverlayIfConnected()
+                    },
+                    onExplainSample = onExplainPreviewMessage
+                )
+
+                // Keyboard Activation Steps (Glass Card + Clay CTAs)
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassPanel(
+                            shape = RoundedCornerShape(28.dp),
+                            accentGlow = primaryGlow,
+                            secondaryGlow = secondaryGlow,
+                            alpha = 0.62f,
+                            elevation = 12.dp
+                        )
+                        .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(
@@ -286,7 +349,7 @@ fun KeyboardSetupScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.setup_step_1_title),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
@@ -299,35 +362,53 @@ fun KeyboardSetupScreen(
                             Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = stringResource(R.string.setup_status_enabled),
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = primaryGlow,
                                 modifier = Modifier.padding(start = 8.dp)
                             )
                         }
                     }
 
-                    Button(
-                        onClick = {
-                            context.startActivity(
-                                Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(
-                                    Intent.FLAG_ACTIVITY_NEW_TASK
-                                )
-                            )
-                        },
-                        shape = RoundedCornerShape(16.dp),
+                    // Puffy Clay CTA 1
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("open_ime_settings_button")
+                            .defaultMinSize(minHeight = 52.dp)
+                            .claySurface(
+                                baseColor = primaryGlow,
+                                cornerRadius = 18.dp,
+                                elevation = 12.dp,
+                                highlightAlpha = 0.45f
+                            )
+                            .clickable {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(
+                                        Intent.FLAG_ACTIVITY_NEW_TASK
+                                    )
+                                )
+                            }
+                            .padding(horizontal = 18.dp, vertical = 12.dp)
+                            .testTag("open_ime_settings_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(imageVector = Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            painter = painterResource(R.drawable.ic_ui_open_in_new),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.setup_step_1_btn))
+                        Text(
+                            text = stringResource(R.string.setup_step_1_btn),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = stringResource(R.string.setup_step_2_title),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
@@ -337,49 +418,92 @@ fun KeyboardSetupScreen(
                         )
                     }
 
-                    FilledTonalButton(
-                        onClick = {
-                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                            imm?.showInputMethodPicker()
-                        },
-                        enabled = keyboardStatus.isEnabled,
-                        shape = RoundedCornerShape(16.dp),
+                    // Clay/Glass Secondary CTA 2
+                    val pickEnabled = keyboardStatus.isEnabled
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("pick_keyboard_button")
+                            .defaultMinSize(minHeight = 50.dp)
+                            .then(
+                                if (pickEnabled) {
+                                    Modifier.claySurface(
+                                        baseColor = secondaryGlow.copy(alpha = 0.28f),
+                                        cornerRadius = 18.dp,
+                                        elevation = 8.dp,
+                                        highlightAlpha = 0.34f
+                                    )
+                                } else {
+                                    Modifier.glassPanel(
+                                        shape = RoundedCornerShape(18.dp),
+                                        accentGlow = secondaryGlow,
+                                        alpha = 0.35f,
+                                        elevation = 2.dp
+                                    )
+                                }
+                            )
+                            .clickable(enabled = pickEnabled) {
+                                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                                imm?.showInputMethodPicker()
+                            }
+                            .padding(horizontal = 18.dp, vertical = 12.dp)
+                            .testTag("pick_keyboard_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(imageVector = Icons.Rounded.Keyboard, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            painter = painterResource(R.drawable.ic_ui_keyboard),
+                            contentDescription = null,
+                            tint = if (pickEnabled) secondaryGlow else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.setup_step_2_btn))
+                        Text(
+                            text = stringResource(R.string.setup_step_2_btn),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = if (pickEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                        )
                     }
                 }
-            }
 
-            // Preferences Card
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
+                // Preferences Glass Card
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassPanel(
+                            shape = RoundedCornerShape(28.dp),
+                            accentGlow = secondaryGlow,
+                            secondaryGlow = tertiaryGlow,
+                            alpha = 0.62f,
+                            elevation = 12.dp
+                        )
+                        .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .claySurface(
+                                    baseColor = primaryGlow.copy(alpha = 0.22f),
+                                    cornerRadius = 14.dp,
+                                    elevation = 6.dp,
+                                    highlightAlpha = 0.35f
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_ui_tune),
+                                contentDescription = null,
+                                tint = primaryGlow,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                         Text(
                             text = stringResource(R.string.prefs_title),
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -458,8 +582,8 @@ fun KeyboardSetupScreen(
                             )
                             Text(
                                 text = stringResource(R.string.pref_debounce_value, settings.debounceMs),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = primaryGlow
                             )
                         }
                         Slider(
@@ -471,7 +595,7 @@ fun KeyboardSetupScreen(
                         )
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = stringResource(R.string.pref_theme_label),
                             style = MaterialTheme.typography.titleMedium,
@@ -479,26 +603,55 @@ fun KeyboardSetupScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ThemePreference.entries.forEach { pref ->
+                                val selected = settings.themePreference == pref
                                 val label = when (pref) {
                                     ThemePreference.SYSTEM -> stringResource(R.string.pref_theme_system)
                                     ThemePreference.DARK -> stringResource(R.string.pref_theme_dark)
                                     ThemePreference.LIGHT -> stringResource(R.string.pref_theme_light)
                                 }
-                                FilterChip(
-                                    selected = settings.themePreference == pref,
-                                    onClick = { onSetThemePreference(pref) },
-                                    label = { Text(label) },
+                                Box(
                                     modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("theme_${pref.name.lowercase()}")
-                                )
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .defaultMinSize(minHeight = 44.dp)
+                                        .then(
+                                            if (selected) {
+                                                Modifier.claySurface(
+                                                    baseColor = primaryGlow,
+                                                    cornerRadius = 999.dp,
+                                                    elevation = 8.dp,
+                                                    highlightAlpha = 0.42f
+                                                )
+                                            } else {
+                                                Modifier.glassPanel(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    accentGlow = secondaryGlow,
+                                                    alpha = 0.5f,
+                                                    elevation = 3.dp
+                                                )
+                                            }
+                                        )
+                                        .clickable { onSetThemePreference(pref) }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                                        .testTag("theme_${pref.name.lowercase()}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(20.dp))
+            }
         }
     }
 }
@@ -513,7 +666,7 @@ private fun ScreenLensCard(
     onExplainSample: (String) -> Unit
 ) {
     val density = LocalDensity.current
-    val lensSizePx = with(density) { 48.dp.toPx() }
+    val lensSizePx = with(density) { 52.dp.toPx() }
     var arenaWidthPx by remember { mutableFloatStateOf(320f) }
     var arenaHeightPx by remember { mutableFloatStateOf(160f) }
     var lensX by remember { mutableFloatStateOf(16f) }
@@ -521,272 +674,316 @@ private fun ScreenLensCard(
     var activeMsgIndex by remember { mutableIntStateOf(-1) }
     var initializedOffset by remember { mutableStateOf(false) }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                    }
-                    Column {
-                        Text(
-                            text = stringResource(R.string.lens_section_title),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = stringResource(
-                                if (isLensEnabled) R.string.lens_status_active else R.string.lens_status_off
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isLensEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
-                        )
-                    }
-                }
-            }
+    val primaryGlow = MaterialTheme.colorScheme.primary
+    val secondaryGlow = MaterialTheme.colorScheme.secondary
+    val tertiaryGlow = MaterialTheme.colorScheme.tertiary
 
-            Text(
-                text = stringResource(R.string.lens_section_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassPanel(
+                shape = RoundedCornerShape(28.dp),
+                accentGlow = secondaryGlow,
+                secondaryGlow = primaryGlow,
+                borderWidth = 1.2.dp,
+                alpha = 0.64f,
+                elevation = 14.dp
             )
-
-            // Primary Lens CTA
-            Button(
-                onClick = if (isLensEnabled) onToggleFloatingLens else onEnableLens,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isLensEnabled && isOverlayShowing) {
-                        MaterialTheme.colorScheme.tertiary
-                    } else {
-                        MaterialTheme.colorScheme.secondary
-                    },
-                    contentColor = if (isLensEnabled && isOverlayShowing) {
-                        MaterialTheme.colorScheme.onTertiary
-                    } else {
-                        MaterialTheme.colorScheme.onSecondary
-                    }
-                ),
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("lens_action_button")
+                    .size(44.dp)
+                    .claySurface(
+                        baseColor = secondaryGlow.copy(alpha = 0.25f),
+                        cornerRadius = 999.dp,
+                        elevation = 8.dp,
+                        highlightAlpha = 0.44f
+                    ),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(
-                        when {
-                            !isLensEnabled -> R.string.lens_enable_btn
-                            isOverlayShowing -> R.string.lens_hide_btn
-                            else -> R.string.lens_launch_btn
-                        }
-                    )
+                    tint = secondaryGlow,
+                    modifier = Modifier.size(22.dp)
                 )
             }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.lens_section_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(
+                        if (isLensEnabled) R.string.lens_status_active else R.string.lens_status_off
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (isLensEnabled) primaryGlow else tertiaryGlow
+                )
+            }
+        }
 
-            // Interactive Drag-to-Translate Preview Area
-            Text(
-                text = stringResource(R.string.lens_preview_hint),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+        Text(
+            text = stringResource(R.string.lens_section_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        // Calm Soft Clay Primary Lens CTA
+        val ctaBase = if (isLensEnabled && isOverlayShowing) {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        } else {
+            primaryGlow
+        }
+        val ctaText = if (isLensEnabled && isOverlayShowing) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onPrimary
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 52.dp)
+                .claySurface(
+                    baseColor = ctaBase,
+                    cornerRadius = 18.dp,
+                    elevation = 12.dp,
+                    highlightAlpha = 0.45f
+                )
+                .clickable(onClick = if (isLensEnabled) onToggleFloatingLens else onEnableLens)
+                .padding(horizontal = 18.dp, vertical = 12.dp)
+                .testTag("lens_action_button"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = ctaText,
+                modifier = Modifier.size(18.dp)
             )
-
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 148.dp)
-                        .onGloballyPositioned { coords ->
-                            arenaWidthPx = coords.size.width.toFloat().coerceAtLeast(100f)
-                            arenaHeightPx = coords.size.height.toFloat().coerceAtLeast(100f)
-                            if (!initializedOffset) {
-                                initializedOffset = true
-                                lensX = (arenaWidthPx - lensSizePx - 20f).coerceAtLeast(0f)
-                                lensY = 18f
-                            }
-                        }
-                        .padding(12.dp)
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth(0.84f)
-                    ) {
-                        SAMPLE_DM_MESSAGES.forEachIndexed { idx, msg ->
-                            val highlighted = activeMsgIndex == idx
-                            Surface(
-                                shape = RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp),
-                                color = if (highlighted) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (highlighted) MaterialTheme.colorScheme.secondary else Color.Transparent
-                                ),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp))
-                                    .clickable {
-                                        activeMsgIndex = idx
-                                        onExplainSample(msg)
-                                    }
-                                    .testTag("sample_dm_$idx")
-                            ) {
-                                Text(
-                                    text = msg,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                                )
-                            }
-                        }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(
+                    when {
+                        !isLensEnabled -> R.string.lens_enable_btn
+                        isOverlayShowing -> R.string.lens_hide_btn
+                        else -> R.string.lens_launch_btn
                     }
+                ),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = ctaText
+            )
+        }
 
-                    // Real Draggable Magnifying Glass Bubble
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
-                        shadowElevation = 8.dp,
+        // Interactive Drag-to-Translate Preview Area
+        Text(
+            text = stringResource(R.string.lens_preview_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 152.dp)
+                .glassPanel(
+                    shape = RoundedCornerShape(22.dp),
+                    accentGlow = secondaryGlow,
+                    secondaryGlow = tertiaryGlow,
+                    alpha = 0.44f,
+                    elevation = 6.dp
+                )
+                .onGloballyPositioned { coords ->
+                    arenaWidthPx = coords.size.width.toFloat().coerceAtLeast(100f)
+                    arenaHeightPx = coords.size.height.toFloat().coerceAtLeast(100f)
+                    if (!initializedOffset) {
+                        initializedOffset = true
+                        lensX = (arenaWidthPx - lensSizePx - 20f).coerceAtLeast(0f)
+                        lensY = 18f
+                    }
+                }
+                .padding(12.dp)
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(0.84f)
+            ) {
+                SAMPLE_DM_MESSAGES.forEachIndexed { idx, msg ->
+                    val highlighted = activeMsgIndex == idx
+                    Box(
                         modifier = Modifier
-                            .offset { IntOffset(lensX.roundToInt(), lensY.roundToInt()) }
-                            .size(48.dp)
-                            .pointerInput(arenaWidthPx, arenaHeightPx) {
-                                detectDragGestures(
-                                    onDragEnd = {
-                                        val centerY = lensY + lensSizePx / 2f
-                                        val targetIdx = if (centerY < arenaHeightPx * 0.5f) 0 else 1
-                                        activeMsgIndex = targetIdx
-                                        onExplainSample(SAMPLE_DM_MESSAGES[targetIdx])
-                                    }
-                                ) { change, dragAmount ->
-                                    change.consume()
-                                    lensX = (lensX + dragAmount.x).coerceIn(0f, (arenaWidthPx - lensSizePx - 16f).coerceAtLeast(0f))
-                                    lensY = (lensY + dragAmount.y).coerceIn(0f, (arenaHeightPx - lensSizePx - 16f).coerceAtLeast(0f))
-                                    val centerY = lensY + lensSizePx / 2f
-                                    activeMsgIndex = if (centerY < arenaHeightPx * 0.5f) 0 else 1
+                            .then(
+                                if (highlighted) {
+                                    Modifier.claySurface(
+                                        baseColor = secondaryGlow.copy(alpha = 0.30f),
+                                        cornerRadius = 16.dp,
+                                        elevation = 8.dp,
+                                        highlightAlpha = 0.35f
+                                    )
+                                } else {
+                                    Modifier.glassPanel(
+                                        shape = RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp),
+                                        accentGlow = secondaryGlow,
+                                        alpha = 0.52f,
+                                        elevation = 3.dp
+                                    )
                                 }
-                            }
-                            .testTag("draggable_preview_lens")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = stringResource(R.string.lens_section_title),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
                             )
-                        }
+                            .clickable {
+                                activeMsgIndex = idx
+                                onExplainSample(msg)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("sample_dm_$idx")
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
 
-            // Live Bangla Translation + Simple Meaning output
-            AnimatedVisibility(
-                visible = previewState !is ExplainUiState.Idle,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+            // Liquid-Glass + Clay Draggable Magnifying Glass Bubble
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(lensX.roundToInt(), lensY.roundToInt()) }
+                    .size(52.dp)
+                    .glassPanel(
+                        shape = CircleShape,
+                        accentGlow = primaryGlow,
+                        secondaryGlow = secondaryGlow,
+                        borderWidth = 1.8.dp,
+                        alpha = 0.52f,
+                        elevation = 14.dp
+                    )
+                    .drawWithContent {
+                        drawContent()
+                        // Glossy crescent specular reflection on top-left of lens glass
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color.White.copy(alpha = 0.55f), Color.Transparent),
+                                center = Offset(size.width * 0.32f, size.height * 0.28f),
+                                radius = size.minDimension * 0.34f
+                            ),
+                            center = Offset(size.width * 0.32f, size.height * 0.28f),
+                            radius = size.minDimension * 0.34f
+                        )
+                    }
+                    .pointerInput(arenaWidthPx, arenaHeightPx) {
+                        detectDragGestures(
+                            onDragEnd = {
+                                val centerY = lensY + lensSizePx / 2f
+                                val targetIdx = if (centerY < arenaHeightPx * 0.5f) 0 else 1
+                                activeMsgIndex = targetIdx
+                                onExplainSample(SAMPLE_DM_MESSAGES[targetIdx])
+                            }
+                        ) { change, dragAmount ->
+                            change.consume()
+                            lensX = (lensX + dragAmount.x).coerceIn(
+                                0f,
+                                (arenaWidthPx - lensSizePx - 16f).coerceAtLeast(0f)
+                            )
+                            lensY = (lensY + dragAmount.y).coerceIn(
+                                0f,
+                                (arenaHeightPx - lensSizePx - 16f).coerceAtLeast(0f)
+                            )
+                            val centerY = lensY + lensSizePx / 2f
+                            activeMsgIndex = if (centerY < arenaHeightPx * 0.5f) 0 else 1
+                        }
+                    }
+                    .testTag("draggable_preview_lens"),
+                contentAlignment = Alignment.Center
             ) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        when (previewState) {
-                            ExplainUiState.Idle -> Unit
-                            ExplainUiState.Loading -> {
-                                TranslationShimmer(accentColor = MaterialTheme.colorScheme.secondary)
-                            }
-                            is ExplainUiState.Error -> {
-                                Text(
-                                    text = previewState.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                            is ExplainUiState.Success -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.lens_translation_label),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = NotoSansBengaliFontFamily,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = if (previewState.result.latencyMs == 0L) "instant" else "${previewState.result.latencyMs} ms",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Text(
-                                    text = previewState.result.translationBn,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = NotoSansBengaliFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 17.sp,
-                                        lineHeight = 25.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (previewState.result.explanationBn.isNotBlank()) {
-                                    Text(
-                                        text = "${stringResource(R.string.lens_meaning_label)}: ${previewState.result.explanationBn}",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontFamily = NotoSansBengaliFontFamily,
-                                            lineHeight = 19.sp
-                                        ),
-                                        color = MaterialTheme.colorScheme.secondary
-                                    )
-                                }
-                            }
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = stringResource(R.string.lens_section_title),
+                    tint = primaryGlow,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+
+        // Live Bangla Translation + Simple Meaning output inside frosted glass card
+        AnimatedVisibility(
+            visible = previewState !is ExplainUiState.Idle,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassPanel(
+                        shape = RoundedCornerShape(20.dp),
+                        accentGlow = primaryGlow,
+                        secondaryGlow = secondaryGlow,
+                        alpha = 0.70f,
+                        elevation = 10.dp
+                    )
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                when (previewState) {
+                    ExplainUiState.Idle -> Unit
+                    ExplainUiState.Loading -> {
+                        TranslationShimmer(accentColor = secondaryGlow)
+                    }
+                    is ExplainUiState.Error -> {
+                        Text(
+                            text = previewState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    is ExplainUiState.Success -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.lens_translation_label),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = NotoSansBengaliFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = primaryGlow
+                            )
+                            Text(
+                                text = if (previewState.result.latencyMs == 0L) "instant" else "${previewState.result.latencyMs} ms",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = previewState.result.translationBn,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = NotoSansBengaliFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 17.sp,
+                                lineHeight = 25.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (previewState.result.explanationBn.isNotBlank()) {
+                            Text(
+                                text = "${stringResource(R.string.lens_meaning_label)}: ${previewState.result.explanationBn}",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = NotoSansBengaliFontFamily,
+                                    lineHeight = 19.sp
+                                ),
+                                color = secondaryGlow
+                            )
                         }
                     }
                 }
