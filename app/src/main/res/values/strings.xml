@@ -1,0 +1,120 @@
+<resources>
+    <string name="app_name">VibeKey</string>
+    <string name="ime_label">VibeKey AI</string>
+    <string name="ime_subtype_auto">Auto (Banglish / English)</string>
+
+    <!-- Navigation -->
+    <string name="nav_studio">Studio</string>
+    <string name="nav_history">History</string>
+    <string name="nav_keyboard">Keyboard</string>
+
+    <!-- Studio Screen -->
+    <string name="studio_title">VibeKey</string>
+    <string name="studio_subtitle">Banglish · বাংলা · English</string>
+    <string name="input_label">Write anything</string>
+    <string name="input_placeholder">Type in Banglish, বাংলা, or English…</string>
+    <string name="style_genz">Gen-Z</string>
+    <string name="style_normal">Normal English</string>
+    <string name="style_genz_desc">Slang &amp; vibe</string>
+    <string name="style_normal_desc">Clean &amp; natural</string>
+
+    <string name="action_transform">Translate</string>
+    <string name="action_transforming">Translating…</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_copied">Copied</string>
+    <string name="action_share">Share</string>
+    <string name="action_swap">Flip</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_paste">Paste</string>
+    <string name="action_try_keyboard">Keybar</string>
+    <string name="action_hide_keyboard">Hide</string>
+
+    <string name="mode_auto">Auto</string>
+    <string name="mode_bn_to_en">BN → GEN-Z</string>
+    <string name="mode_bn_to_normal_en">BN → EN</string>
+    <string name="mode_en_to_bn">EN → বাংলা</string>
+    <string name="output_label">Result</string>
+    <string name="output_empty_hint">Pick Gen-Z or Normal English, then tap Translate.</string>
+    <string name="json_preview_label">JSON</string>
+    <string name="starter_phrases_label">Try one</string>
+    <string name="live_indicator">Live</string>
+    <string name="manual_indicator">Manual</string>
+    <string name="keyboard_preview_banner">VibeKey Bar</string>
+    <string name="error_empty_input">Type something in Banglish, বাংলা, or English first.</string>
+    <string name="error_generic">Transformation failed. Please try again.</string>
+    <string name="error_timeout">Request timed out. Check your connection and try again.</string>
+    <string name="error_empty_response">The model returned an empty response. Try again.</string>
+    <string name="retry">Retry</string>
+
+    <!-- History Screen -->
+    <string name="history_title">History</string>
+    <string name="history_subtitle">Recent on-device transformations</string>
+    <string name="history_search_placeholder">Search saved transforms…</string>
+    <string name="history_filter_all">All</string>
+    <string name="history_clear_all">Clear all</string>
+    <string name="history_empty_title">No transformations yet</string>
+    <string name="history_empty_tip">Everything you transform in Studio or the VibeKey keyboard appears here for quick copying.</string>
+    <string name="history_no_results">No matches for that filter.</string>
+    <string name="history_load_in_studio">Load in Studio</string>
+    <string name="history_delete_cd">Delete history item</string>
+    <string name="history_clear_dialog_title">Clear all history?</string>
+    <string name="history_clear_dialog_body">This removes all saved transformation records on this device.</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm_clear">Clear</string>
+
+    <!-- Keyboard Setup Screen -->
+    <string name="setup_title">Keyboard</string>
+    <string name="setup_subtitle">Use VibeKey inside any chat app</string>
+    <string name="setup_hero_cd">Illustration of dual glowing mechanical keyboards connected by light waves</string>
+    <string name="setup_status_enabled">Enabled</string>
+    <string name="setup_status_active">Active</string>
+    <string name="setup_status_off">Not enabled</string>
+    <string name="setup_step_1_title">1. Enable VibeKey AI</string>
+    <string name="setup_step_1_desc">Open Android keyboard settings and toggle VibeKey AI on.</string>
+    <string name="setup_step_1_btn">Open Settings</string>
+    <string name="setup_step_2_title">2. Select as active keyboard</string>
+    <string name="setup_step_2_desc">Switch your input method to VibeKey AI to use the transform bar anywhere.</string>
+    <string name="setup_step_2_btn">Choose Keyboard</string>
+    <string name="setup_step_active_msg">VibeKey AI is enabled and active! Open any text box to transform Banglish ↔ Gen-Z or English ↔ বাংলা inline.</string>
+
+    <string name="prefs_title">Preferences</string>
+    <string name="pref_auto_transform">Real-time auto transform</string>
+    <string name="pref_auto_transform_desc">Automatically transform shortly after you stop typing</string>
+    <string name="pref_json_preview">Show raw JSON payload</string>
+    <string name="pref_json_preview_desc">Inspect the exact {\"mode\",\"output\"} response in Studio</string>
+    <string name="pref_default_intensity">Default translation style</string>
+    <string name="pref_debounce_label">Typing pause delay</string>
+    <string name="pref_debounce_value">%1$d ms</string>
+    <string name="pref_theme_label">Studio appearance</string>
+    <string name="pref_theme_system">System</string>
+    <string name="pref_theme_dark">Dark</string>
+    <string name="pref_theme_light">Light</string>
+
+    <!-- Accessibility Content Descriptions -->
+    <string name="cd_swap_to_input">Reverse output back into input</string>
+    <string name="cd_copy_output">Copy transformed output</string>
+    <string name="cd_share_output">Share transformed output</string>
+    <string name="cd_clear_input">Clear input text</string>
+    <string name="cd_paste_input">Paste from clipboard</string>
+    <string name="cd_toggle_json">Toggle raw JSON view</string>
+    <string name="cd_dismiss_error">Dismiss error</string>
+    <string name="cd_refresh_status">Refresh keyboard status</string>
+    <string name="cd_transform_now">Run transformation now</string>
+    <string name="cd_copy_json">Copy JSON payload</string>
+    <string name="cd_history_copy">Copy output text</string>
+
+    <!-- Bangla Screen Lens (Draggable Magnifying Glass) -->
+    <string name="accessibility_service_label">VibeKey Screen Lens</string>
+    <string name="accessibility_service_desc">Shows a draggable magnifying glass only when you tap the lens button. Reads only the chat message text directly under the lens to translate and explain it in Bangla.</string>
+    <string name="lens_section_title">Bangla Screen Lens</string>
+    <string name="lens_section_subtitle">Drag the magnifying glass over any Instagram, WhatsApp, or Messenger chat to translate &amp; explain it in Bangla.</string>
+    <string name="lens_status_active">Lens Ready</string>
+    <string name="lens_status_off">Needs Access</string>
+    <string name="lens_enable_btn">Enable Screen Lens</string>
+    <string name="lens_launch_btn">Show Magnifying Glass</string>
+    <string name="lens_hide_btn">Hide Magnifying Glass</string>
+    <string name="lens_preview_title">Try dragging the lens here</string>
+    <string name="lens_preview_hint">Drag the 🔍 bubble onto the chat message below</string>
+    <string name="lens_translation_label">বাংলা অনুবাদ</string>
+    <string name="lens_meaning_label">সহজ অর্থ</string>
+</resources>

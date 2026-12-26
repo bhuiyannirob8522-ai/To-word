@@ -1,0 +1,6 @@
+{
+  "name": "VibeKey",
+  "description": "Real-time two-way AI keyboard text transformer between Banglish/Bengali and Gen-Z English with Low, Normal, and Chaotic vibe intensity.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
