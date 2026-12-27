@@ -39,6 +39,7 @@ import com.example.data.TransformMode
 import com.example.data.TranslateStyle
 import com.example.data.VibeKeyRepository
 import com.example.ensureFirebaseInitialized
+import com.example.ensureReleaseAppCheckInstalled
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +111,7 @@ class VibeKeyInputMethodService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         ensureFirebaseInitialized(this)
+        ensureReleaseAppCheckInstalled(this)
         repository = VibeKeyRepository.getInstance(this)
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboardManager?.addPrimaryClipChangedListener(clipListener)

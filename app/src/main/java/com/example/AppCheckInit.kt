@@ -46,6 +46,20 @@ fun ensureFirebaseInitialized(context: Context): Boolean {
     }
 }
 
+@Volatile
+private var appCheckInstalled = false
+
+/**
+ * Release-only helper for background entry points (IME / Accessibility Lens) so
+ * reCAPTCHA App Check is still installed even if the user launches them before MainActivity.
+ * Never runs in debug builds to avoid overriding MainActivity's launch-intent debug token.
+ */
+fun ensureReleaseAppCheckInstalled(context: Context) {
+    if (!BuildConfig.DEBUG && !appCheckInstalled) {
+        configureAppCheck(context, null)
+    }
+}
+
 fun configureAppCheck(context: Context, intent: Intent?) {
     val appCtx = context.applicationContext ?: context
     try {
@@ -73,11 +87,15 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 Log.w(TAG, "No debug token found in Intent extra.")
             }
 
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
-            Log.d(TAG, "DebugAppCheckProviderFactory installed.")
+            if (!appCheckInstalled) {
+                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    DebugAppCheckProviderFactory.getInstance()
+                )
+                appCheckInstalled = true
+                Log.d(TAG, "DebugAppCheckProviderFactory installed.")
+            }
         } else {
+            if (appCheckInstalled) return
             val resId = appCtx.resources.getIdentifier(
                 RECAPTCHA_SITE_KEY_RES,
                 "string",
@@ -89,6 +107,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
+                    appCheckInstalled = true
                     Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
                 } else {
                     Log.e(TAG, "recaptcha_site_key resource string is blank.")

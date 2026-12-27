@@ -14,9 +14,7 @@ class VibeKeyApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         val ready = ensureFirebaseInitialized(this)
-        if (ready) {
-            configureAppCheck(this, null)
-        } else {
+        if (!ready) {
             Log.w(TAG, "Firebase resources not found at Application startup.")
         }
     }

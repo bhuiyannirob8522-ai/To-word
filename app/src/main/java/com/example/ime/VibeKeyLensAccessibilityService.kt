@@ -30,6 +30,7 @@ import android.widget.TextView
 import com.example.R
 import com.example.data.VibeKeyRepository
 import com.example.ensureFirebaseInitialized
+import com.example.ensureReleaseAppCheckInstalled
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +70,7 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         ensureFirebaseInitialized(this)
+        ensureReleaseAppCheckInstalled(this)
         repository = VibeKeyRepository.getInstance(this)
     }
 

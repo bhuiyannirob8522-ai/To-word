@@ -31,18 +31,27 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x gradlew
 
-      - name: Generate debug keystore if missing
+      - name: Generate release keystore if missing
+        id: keystore
+        env:
+          UPLOAD_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ ! -f debug.keystore ]; then
+          PASS="${UPLOAD_STORE_PASSWORD:-vibekey-release-ci}"
+          KEYPASS="${UPLOAD_KEY_PASSWORD:-$PASS}"
+          echo "STORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEYPASS" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
+          if [ ! -f my-upload-key.jks ]; then
             keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
+              -keystore my-upload-key.jks \
+              -storepass "$PASS" \
+              -alias upload \
+              -keypass "$KEYPASS" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+              -dname "CN=VibeKey Release,O=VibeKey,C=BD"
           fi
 
       - name: Ensure google-services.json is present & valid
@@ -64,11 +73,11 @@ jobs:
           fi
           echo "Verified app/google-services.json successfully."
 
-      - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+      - name: Build Signed Release APK (with reCAPTCHA App Check & R8 shrinking)
+        run: ./gradlew :app:assembleRelease --no-daemon
 
       - name: Rename APK for easy sharing
-        run: cp app/build/outputs/apk/debug/app-debug.apk VibeKey.apk
+        run: cp app/build/outputs/apk/release/app-release.apk VibeKey.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -81,7 +90,7 @@ jobs:
         with:
           tag_name: latest
           name: VibeKey Latest APK
-          body: "Download **VibeKey.apk** below and install on any Android phone."
+          body: "Download **VibeKey.apk** below and install on any Android phone or BlueStacks (Release build with reCAPTCHA App Check enabled)."
           files: VibeKey.apk
           prerelease: false
         env:
