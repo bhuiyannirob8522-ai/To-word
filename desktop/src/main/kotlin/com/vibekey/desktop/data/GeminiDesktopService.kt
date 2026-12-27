@@ -271,8 +271,8 @@ class GeminiDesktopService {
     private class ApiHttpException(val statusCode: Int, message: String) : RuntimeException(message)
 
     companion object {
-        private const val PRIMARY_MODEL = "gemini-2.5-flash-lite"
-        private const val FALLBACK_MODEL = "gemini-2.5-flash"
+        private const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
+        private const val FALLBACK_MODEL = "gemini-4-hydrogen"
         private const val MAX_CACHE_SIZE = 80
 
         private const val TRANSFORMER_SYSTEM_INSTRUCTION = """

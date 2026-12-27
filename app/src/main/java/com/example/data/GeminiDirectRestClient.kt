@@ -13,8 +13,8 @@ import java.net.URL
 
 private const val TAG = "GeminiDirectRest"
 private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
-private const val PRIMARY_MODEL = "gemini-2.5-flash-lite"
-private const val FALLBACK_MODEL = "gemini-2.5-flash"
+private const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
+private const val FALLBACK_MODEL = "gemini-4-hydrogen"
 private const val CONNECT_TIMEOUT_MS = 10_000
 private const val READ_TIMEOUT_PRIMARY_MS = 18_000
 private const val READ_TIMEOUT_FALLBACK_MS = 28_000
@@ -247,7 +247,7 @@ class GeminiDirectRestClient {
 
             if (code !in 200..299) {
                 val apiError = parseErrorMessage(rawResponse, code)
-                if (code == 429 || code == 500 || code == 502 || code == 503 || code == 504) {
+                if (code == 404 || code == 429 || code == 500 || code == 502 || code == 503 || code == 504) {
                     throw TransientHttpException(apiError)
                 }
                 throw IOException(apiError)
