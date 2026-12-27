@@ -121,4 +121,36 @@
     <string name="voice_listening">Listening…</string>
     <string name="voice_unavailable">Voice typing is unavailable on this device.</string>
     <string name="voice_permission_needed">Allow microphone permission to use voice typing.</string>
+
+    <!-- AI Engine, Optional API Key & App Check Diagnostics -->
+    <string name="engine_card_title">AI Engine &amp; Diagnostics</string>
+    <string name="engine_card_subtitle">Firebase AI Logic is default. On BlueStacks or GitHub APKs, add your own Gemini API key to translate directly.</string>
+    <string name="engine_mode_firebase">Firebase AI Logic</string>
+    <string name="engine_mode_personal">Personal API Key</string>
+    <string name="engine_key_label">Optional Gemini API key</string>
+    <string name="engine_key_placeholder">Paste key from Google AI Studio…</string>
+    <string name="engine_key_saved_label">Saved securely: %1$s</string>
+    <string name="engine_key_privacy_note">Encrypted with Android Keystore and stored only on this device. Leave blank to keep using Firebase AI Logic.</string>
+    <string name="engine_key_save_btn">Save Key</string>
+    <string name="engine_key_clear_btn">Remove Key</string>
+    <string name="engine_key_saved_msg">Key encrypted and active for Studio, Keyboard &amp; Lens.</string>
+    <string name="engine_key_cleared_msg">Key removed. Switched back to Firebase AI Logic.</string>
+    <string name="engine_key_error_empty">Paste a valid Gemini API key first.</string>
+    <string name="engine_test_btn">Test Connection</string>
+    <string name="engine_testing_label">Testing…</string>
+    <string name="engine_test_success">Connected via %1$s (%2$d ms): \"%3$s\"</string>
+    <string name="engine_diagnostics_toggle">App Check &amp; Signing Diagnostics</string>
+    <string name="engine_diag_build">Build Type</string>
+    <string name="engine_diag_firebase">Firebase Config</string>
+    <string name="engine_diag_provider">App Check Provider</string>
+    <string name="engine_diag_site_key">reCAPTCHA Site Key</string>
+    <string name="engine_diag_status">Init Status</string>
+    <string name="engine_diag_last_engine">Last Engine Used</string>
+    <string name="engine_diag_last_error">Last Error</string>
+    <string name="engine_diag_sha256">Signing SHA-256</string>
+    <string name="engine_diag_copy_sha">Copy</string>
+    <string name="engine_diag_copied_sha">Copied</string>
+    <string name="engine_fix_in_settings">Fix in Settings</string>
+    <string name="cd_toggle_key_visibility">Toggle API key visibility</string>
+    <string name="cd_copy_sha256">Copy signing certificate SHA-256</string>
 </resources>

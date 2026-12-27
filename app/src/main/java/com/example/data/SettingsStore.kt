@@ -25,6 +25,12 @@ class SettingsStore(context: Context) {
         val SHOW_JSON_PREVIEW = booleanPreferencesKey("show_json_preview")
         val DEBOUNCE_MS = longPreferencesKey("debounce_ms")
         val THEME_PREF = stringPreferencesKey("theme_preference")
+        val PERSONAL_API_KEY_ENC = stringPreferencesKey("personal_api_key_enc")
+    }
+
+    val personalApiKeyFlow: Flow<String> = dataStore.data.map { prefs ->
+        val encoded = prefs[Keys.PERSONAL_API_KEY_ENC].orEmpty()
+        SecureApiKeyCipher.decrypt(encoded)
     }
 
     val settingsFlow: Flow<AppSettings> = dataStore.data.map { prefs ->
@@ -35,13 +41,16 @@ class SettingsStore(context: Context) {
             ThemePreference.valueOf(prefs[Keys.THEME_PREF] ?: ThemePreference.DARK.name)
         }.getOrDefault(ThemePreference.DARK)
         val debounce = (prefs[Keys.DEBOUNCE_MS] ?: 650L).coerceIn(300L, 1500L)
+        val decryptedKey = SecureApiKeyCipher.decrypt(prefs[Keys.PERSONAL_API_KEY_ENC].orEmpty())
 
         AppSettings(
             defaultStyle = style,
             autoTransform = prefs[Keys.AUTO_TRANSFORM] ?: false,
             showJsonPreview = prefs[Keys.SHOW_JSON_PREVIEW] ?: false,
             debounceMs = debounce,
-            themePreference = theme
+            themePreference = theme,
+            hasPersonalApiKey = decryptedKey.isNotBlank(),
+            personalApiKeyMask = SecureApiKeyCipher.maskKey(decryptedKey)
         )
     }
 
@@ -63,5 +72,20 @@ class SettingsStore(context: Context) {
 
     suspend fun setThemePreference(theme: ThemePreference) {
         dataStore.edit { it[Keys.THEME_PREF] = theme.name }
+    }
+
+    suspend fun setPersonalApiKey(rawKey: String) {
+        val cleaned = rawKey.trim()
+        dataStore.edit { prefs ->
+            if (cleaned.isEmpty()) {
+                prefs.remove(Keys.PERSONAL_API_KEY_ENC)
+            } else {
+                prefs[Keys.PERSONAL_API_KEY_ENC] = SecureApiKeyCipher.encrypt(cleaned)
+            }
+        }
+    }
+
+    suspend fun clearPersonalApiKey() {
+        dataStore.edit { it.remove(Keys.PERSONAL_API_KEY_ENC) }
     }
 }

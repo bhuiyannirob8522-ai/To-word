@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.example.data.AppDiagnostics
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.appcheck.FirebaseAppCheck
@@ -22,8 +23,9 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
  */
 fun ensureFirebaseInitialized(context: Context): Boolean {
     val appCtx = context.applicationContext ?: context
+    AppDiagnostics.refreshSigningFingerprint(appCtx)
     return try {
-        if (FirebaseApp.getApps(appCtx).isNotEmpty()) {
+        val ready = if (FirebaseApp.getApps(appCtx).isNotEmpty()) {
             true
         } else {
             val initialized = FirebaseApp.initializeApp(appCtx)
@@ -40,8 +42,11 @@ fun ensureFirebaseInitialized(context: Context): Boolean {
                 }
             }
         }
+        AppDiagnostics.updateFirebaseStatus(ready)
+        ready
     } catch (e: Exception) {
         Log.e(TAG, "ensureFirebaseInitialized failed", e)
+        AppDiagnostics.updateFirebaseStatus(false)
         false
     }
 }
@@ -62,9 +67,15 @@ fun ensureReleaseAppCheckInstalled(context: Context) {
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     val appCtx = context.applicationContext ?: context
+    AppDiagnostics.refreshSigningFingerprint(appCtx)
     try {
         if (!ensureFirebaseInitialized(appCtx)) {
             Log.e(TAG, "Skipping App Check setup because default FirebaseApp could not be initialized.")
+            AppDiagnostics.updateAppCheckStatus(
+                provider = "Unavailable",
+                recaptchaKeyResolved = false,
+                statusMessage = "FirebaseApp missing (google-services.json not bundled)"
+            )
             return
         }
 
@@ -94,8 +105,16 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 appCheckInstalled = true
                 Log.d(TAG, "DebugAppCheckProviderFactory installed.")
             }
+            AppDiagnostics.updateAppCheckStatus(
+                provider = "Debug",
+                recaptchaKeyResolved = false,
+                statusMessage = if (!debugToken.isNullOrEmpty()) {
+                    "Debug provider active with launch token"
+                } else {
+                    "Debug provider active (no launch token passed)"
+                }
+            )
         } else {
-            if (appCheckInstalled) return
             val resId = appCtx.resources.getIdentifier(
                 RECAPTCHA_SITE_KEY_RES,
                 "string",
@@ -104,19 +123,41 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             if (resId != 0) {
                 val siteKey = appCtx.getString(resId)
                 if (siteKey.isNotBlank()) {
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                        RecaptchaAppCheckProviderFactory.getInstance(siteKey)
+                    if (!appCheckInstalled) {
+                        FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                            RecaptchaAppCheckProviderFactory.getInstance(siteKey)
+                        )
+                        appCheckInstalled = true
+                        Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
+                    }
+                    AppDiagnostics.updateAppCheckStatus(
+                        provider = "reCAPTCHA",
+                        recaptchaKeyResolved = true,
+                        statusMessage = "reCAPTCHA Enterprise provider installed (key ${siteKey.take(6)}…)"
                     )
-                    appCheckInstalled = true
-                    Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
                 } else {
                     Log.e(TAG, "recaptcha_site_key resource string is blank.")
+                    AppDiagnostics.updateAppCheckStatus(
+                        provider = "Unavailable",
+                        recaptchaKeyResolved = false,
+                        statusMessage = "recaptcha_site_key resource is blank"
+                    )
                 }
             } else {
                 Log.e(TAG, "recaptcha_site_key string resource not found in package.")
+                AppDiagnostics.updateAppCheckStatus(
+                    provider = "Unavailable",
+                    recaptchaKeyResolved = false,
+                    statusMessage = "recaptcha_site_key resource not found in APK"
+                )
             }
         }
     } catch (e: Exception) {
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
+        AppDiagnostics.updateAppCheckStatus(
+            provider = "Error",
+            recaptchaKeyResolved = false,
+            statusMessage = e.localizedMessage ?: "App Check initialization exception"
+        )
     }
 }

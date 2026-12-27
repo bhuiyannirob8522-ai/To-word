@@ -85,12 +85,22 @@ jobs:
           name: VibeKey-APK
           path: VibeKey.apk
 
+      - name: Compute short commit SHA
+        id: meta
+        run: echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Publish Public GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: VibeKey Latest APK
-          body: "Download **VibeKey.apk** below and install on any Android phone or BlueStacks (Release build with reCAPTCHA App Check enabled)."
+          make_latest: "true"
+          name: "VibeKey Latest APK (Build #${{ github.run_number }})"
+          body: |
+            Download **VibeKey.apk** below and install on any Android phone or BlueStacks.
+
+            - **Build:** #${{ github.run_number }} (`${{ steps.meta.outputs.short_sha }}`)
+            - **BlueStacks / emulator tip:** If Firebase App Check blocks your emulator, open the **Keyboard** tab → **AI Engine & Diagnostics** and paste your optional personal Gemini API key (stored encrypted on-device only).
+            - **Windows PC version:** [VibeKey Windows PC Release](https://github.com/${{ github.repository }}/releases/tag/windows-latest)
           files: VibeKey.apk
           prerelease: false
         env:

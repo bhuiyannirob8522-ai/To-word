@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.AppDiagnostics
 import com.example.data.AppSettings
 import com.example.data.DEFAULT_STARTER_PHRASES
 import com.example.data.StarterPhrase
@@ -119,6 +120,7 @@ fun StudioScreen(
     onToggleAutoTransform: (Boolean) -> Unit,
     onToggleJsonPreview: () -> Unit,
     onDismissError: () -> Unit,
+    onOpenEngineSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -655,10 +657,30 @@ fun StudioScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
+                                    val isEngineOrAppCheckError = remember(state.message) {
+                                        AppDiagnostics.isAppCheckErrorMessage(state.message) ||
+                                            state.message.contains("config missing", ignoreCase = true) ||
+                                            state.message.contains("google_services_json", ignoreCase = true)
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        if (isEngineOrAppCheckError) {
+                                            TextButton(
+                                                onClick = onOpenEngineSettings,
+                                                modifier = Modifier
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("fix_in_settings_button")
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.engine_fix_in_settings),
+                                                    color = MaterialTheme.colorScheme.secondary
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
                                         TextButton(
                                             onClick = onDismissError,
                                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)

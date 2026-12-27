@@ -77,11 +77,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.AiDiagnosticsSnapshot
 import com.example.data.AppSettings
+import com.example.data.ConnectionTestState
 import com.example.data.ExplainUiState
 import com.example.data.TranslateStyle
 import com.example.ime.VibeKeyLensAccessibilityService
 import com.example.ui.KeyboardStatus
+import com.example.ui.components.AiEngineDiagnosticsCard
 import com.example.ui.components.StyleSegmentedBar
 import com.example.ui.components.TranslationShimmer
 import com.example.ui.components.claySurface
@@ -108,6 +111,12 @@ fun KeyboardSetupScreen(
     onSetShowJsonPreview: (Boolean) -> Unit,
     onSetDebounceMs: (Long) -> Unit,
     onSetThemePreference: (ThemePreference) -> Unit,
+    diagnostics: AiDiagnosticsSnapshot,
+    connectionTestState: ConnectionTestState,
+    keySaveStatus: String?,
+    onSaveApiKey: (String) -> Unit,
+    onClearApiKey: () -> Unit,
+    onTestConnection: (String?) -> Unit,
     onBackToStudio: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -464,6 +473,17 @@ fun KeyboardSetupScreen(
                         )
                     }
                 }
+
+                // AI Engine, Optional Gemini API Key & App Check Diagnostics Card
+                AiEngineDiagnosticsCard(
+                    settings = settings,
+                    diagnostics = diagnostics,
+                    connectionTestState = connectionTestState,
+                    keySaveStatus = keySaveStatus,
+                    onSaveApiKey = onSaveApiKey,
+                    onClearApiKey = onClearApiKey,
+                    onTestConnection = onTestConnection
+                )
 
                 // Preferences Glass Card
                 Column(

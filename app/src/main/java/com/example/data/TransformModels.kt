@@ -71,7 +71,9 @@ data class AppSettings(
     val autoTransform: Boolean = false,
     val showJsonPreview: Boolean = false,
     val debounceMs: Long = 650L,
-    val themePreference: ThemePreference = ThemePreference.DARK
+    val themePreference: ThemePreference = ThemePreference.DARK,
+    val hasPersonalApiKey: Boolean = false,
+    val personalApiKeyMask: String = ""
 )
 
 data class StarterPhrase(

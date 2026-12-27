@@ -122,6 +122,9 @@ private fun VibeKeyApp(viewModel: VibeKeyViewModel) {
     val historyFilter by viewModel.historyFilter.collectAsStateWithLifecycle()
     val keyboardStatus by viewModel.keyboardStatus.collectAsStateWithLifecycle()
     val lensPreviewState by viewModel.lensPreviewState.collectAsStateWithLifecycle()
+    val diagnostics by viewModel.diagnostics.collectAsStateWithLifecycle()
+    val connectionTestState by viewModel.connectionTestState.collectAsStateWithLifecycle()
+    val keySaveStatus by viewModel.keySaveStatus.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(VibeTab.STUDIO) }
 
@@ -197,7 +200,8 @@ private fun VibeKeyApp(viewModel: VibeKeyViewModel) {
                                 onStarterSelected = viewModel::onStarterSelected,
                                 onToggleAutoTransform = viewModel::setAutoTransform,
                                 onToggleJsonPreview = viewModel::toggleJsonPreview,
-                                onDismissError = viewModel::dismissError
+                                onDismissError = viewModel::dismissError,
+                                onOpenEngineSettings = { currentTab = VibeTab.KEYBOARD }
                             )
 
                             VibeTab.HISTORY -> HistoryScreen(
@@ -227,6 +231,12 @@ private fun VibeKeyApp(viewModel: VibeKeyViewModel) {
                                 onSetShowJsonPreview = viewModel::setShowJsonPreview,
                                 onSetDebounceMs = viewModel::setDebounceMs,
                                 onSetThemePreference = viewModel::setThemePreference,
+                                diagnostics = diagnostics,
+                                connectionTestState = connectionTestState,
+                                keySaveStatus = keySaveStatus,
+                                onSaveApiKey = viewModel::savePersonalApiKey,
+                                onClearApiKey = viewModel::clearPersonalApiKey,
+                                onTestConnection = viewModel::testAiConnection,
                                 onBackToStudio = { currentTab = VibeTab.STUDIO }
                             )
                         }

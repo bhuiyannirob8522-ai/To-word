@@ -261,14 +261,6 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
             showCopy = false
         )
 
-        if (!ensureFirebaseInitialized(this)) {
-            popupStatusText?.text = "Firebase config missing in this APK build"
-            popupStatusText?.setTextColor(COLOR_MAGENTA)
-            popupTranslationText?.visibility = View.VISIBLE
-            popupTranslationText?.text = "Rebuild with app/google-services.json included (or set GOOGLE_SERVICES_JSON secret in GitHub)."
-            return
-        }
-
         explainJob?.cancel()
         explainJob = serviceScope.launch {
             try {

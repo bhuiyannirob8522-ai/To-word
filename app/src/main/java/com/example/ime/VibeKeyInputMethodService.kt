@@ -1387,11 +1387,6 @@ class VibeKeyInputMethodService : InputMethodService() {
             return
         }
 
-        if (!ensureFirebaseInitialized(this)) {
-            setStatus("Firebase config missing in this APK build", ImeUiDrawables.COLOR_MAGENTA)
-            return
-        }
-
         transformJob?.cancel()
         transformButton?.isEnabled = false
         transformButton?.text = "…"

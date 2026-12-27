@@ -9,7 +9,10 @@ import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AiDiagnosticsSnapshot
+import com.example.data.AppDiagnostics
 import com.example.data.AppSettings
+import com.example.data.ConnectionTestState
 import com.example.data.ExplainUiState
 import com.example.data.TransformHistoryEntity
 import com.example.data.TransformMode
@@ -19,7 +22,6 @@ import com.example.data.TranslateStyle
 import com.example.data.VibeKeyRepository
 import com.example.ime.VibeKeyInputMethodService
 import com.example.ime.VibeKeyLensAccessibilityService
-import com.example.ensureFirebaseInitialized
 import com.example.ui.theme.ThemePreference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -112,9 +114,18 @@ class VibeKeyViewModel(application: Application) : AndroidViewModel(application)
     private val _lensPreviewState = MutableStateFlow<ExplainUiState>(ExplainUiState.Idle)
     val lensPreviewState: StateFlow<ExplainUiState> = _lensPreviewState.asStateFlow()
 
+    val diagnostics: StateFlow<AiDiagnosticsSnapshot> = AppDiagnostics.state
+
+    private val _connectionTestState = MutableStateFlow<ConnectionTestState>(ConnectionTestState.Idle)
+    val connectionTestState: StateFlow<ConnectionTestState> = _connectionTestState.asStateFlow()
+
+    private val _keySaveStatus = MutableStateFlow<String?>(null)
+    val keySaveStatus: StateFlow<String?> = _keySaveStatus.asStateFlow()
+
     private var transformJob: Job? = null
     private var explainJob: Job? = null
     private var debounceJob: Job? = null
+    private var testJob: Job? = null
     private var syncedInitialStyle = false
 
     init {
@@ -314,6 +325,40 @@ class VibeKeyViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun savePersonalApiKey(rawKey: String) {
+        val cleaned = rawKey.trim()
+        if (cleaned.isEmpty()) {
+            _keySaveStatus.value = "Paste a valid Gemini API key first."
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.setPersonalApiKey(cleaned)
+                _connectionTestState.value = ConnectionTestState.Idle
+                _keySaveStatus.value = "Key encrypted and active for Studio, Keyboard & Lens."
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to save encrypted personal API key", e)
+                _keySaveStatus.value = e.localizedMessage ?: "Could not save key securely on this device."
+            }
+        }
+    }
+
+    fun clearPersonalApiKey() {
+        viewModelScope.launch {
+            repository.clearPersonalApiKey()
+            _connectionTestState.value = ConnectionTestState.Idle
+            _keySaveStatus.value = "Key removed. Switched back to Firebase AI Logic."
+        }
+    }
+
+    fun testAiConnection(candidateKeyOverride: String? = null) {
+        testJob?.cancel()
+        testJob = viewModelScope.launch {
+            _connectionTestState.value = ConnectionTestState.Testing
+            _connectionTestState.value = repository.testConnection(candidateKeyOverride)
+        }
+    }
+
     fun refreshKeyboardStatus() {
         val context = getApplication<Application>()
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -351,12 +396,6 @@ class VibeKeyViewModel(application: Application) : AndroidViewModel(application)
     fun explainPreviewMessage(text: String) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
-        if (!ensureFirebaseInitialized(getApplication())) {
-            _lensPreviewState.value = ExplainUiState.Error(
-                "AI config missing in this APK. Add GOOGLE_SERVICES_JSON in GitHub Secrets and rebuild."
-            )
-            return
-        }
         explainJob?.cancel()
         explainJob = viewModelScope.launch {
             _lensPreviewState.value = ExplainUiState.Loading
@@ -394,16 +433,6 @@ class VibeKeyViewModel(application: Application) : AndroidViewModel(application)
     private fun transformNow(rawText: String, style: TranslateStyle) {
         val text = rawText.trim()
         if (text.isEmpty()) return
-        if (!ensureFirebaseInitialized(getApplication())) {
-            _studioState.update {
-                it.copy(
-                    transformState = TransformUiState.Error(
-                        message = "AI config missing in this APK. Add GOOGLE_SERVICES_JSON in GitHub Secrets and rebuild."
-                    )
-                )
-            }
-            return
-        }
 
         transformJob?.cancel()
         transformJob = viewModelScope.launch {
