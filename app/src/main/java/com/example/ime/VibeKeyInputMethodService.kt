@@ -135,8 +135,30 @@ class VibeKeyInputMethodService : InputMethodService() {
     }
 
     override fun onFinishInput() {
+        stopVoiceTyping()
         phoneticBuffer = ""
         super.onFinishInput()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        stopVoiceTyping()
+        super.onFinishInputView(finishingInput)
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // If the user taps elsewhere while composing a Banglish word, reset buffer cleanly
+        if (phoneticBuffer.isNotEmpty() && candidatesStart == -1 && candidatesEnd == -1) {
+            phoneticBuffer = ""
+            updatePhoneticSuggestions()
+        }
     }
 
     override fun onCreateInputView(): View {
@@ -1258,7 +1280,20 @@ class VibeKeyInputMethodService : InputMethodService() {
                 override fun onError(error: Int) {
                     isListening = false
                     refreshToolbarHighlights()
-                    setStatus("Didn't catch that — tap mic to retry", ImeUiDrawables.COLOR_MAGENTA)
+                    val msg = when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                            "Didn't hear clearly — tap mic to retry"
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                            "Network issue — check internet for voice typing"
+                        SpeechRecognizer.ERROR_AUDIO ->
+                            "Microphone busy — close other audio apps"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                            "Allow Microphone permission in VibeKey app"
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                            "Voice engine busy — wait a moment & retry"
+                        else -> "Voice typing failed — tap mic to retry"
+                    }
+                    setStatus(msg, ImeUiDrawables.COLOR_MAGENTA)
                 }
 
                 override fun onResults(results: Bundle?) {
@@ -1408,14 +1443,19 @@ class VibeKeyInputMethodService : InputMethodService() {
         val original = lastUndoBefore ?: return
         val replaced = lastUndoAfter ?: return
         val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(replaced.length, 0)?.toString().orEmpty()
         ic.beginBatchEdit()
-        ic.deleteSurroundingText(replaced.length, 0)
-        ic.commitText(original, 1)
+        if (before == replaced) {
+            ic.deleteSurroundingText(replaced.length, 0)
+            ic.commitText(original, 1)
+            setStatus("Reverted original text", ImeUiDrawables.COLOR_MUTED)
+        } else {
+            setStatus("Text changed — undo cleared", ImeUiDrawables.COLOR_MUTED)
+        }
         ic.endBatchEdit()
         lastUndoBefore = null
         lastUndoAfter = null
         undoButton?.visibility = View.GONE
-        setStatus("Reverted original text", ImeUiDrawables.COLOR_MUTED)
     }
 
     private fun switchToOtherKeyboard() {

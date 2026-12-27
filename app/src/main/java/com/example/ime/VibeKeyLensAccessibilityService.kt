@@ -337,27 +337,30 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
         out: MutableList<Pair<String, Int>>
     ) {
         if (node == null) return
-        val rect = Rect()
-        node.getBoundsInScreen(rect)
-        if (!rect.isEmpty && rect.contains(screenX, screenY)) {
-            val rawText = node.text?.toString()?.trim()
-            val desc = node.contentDescription?.toString()?.trim()
-            val best = when {
-                !rawText.isNullOrEmpty() -> rawText
-                !desc.isNullOrEmpty() && desc.length >= 4 -> desc
-                else -> null
-            }
-            if (!best.isNullOrEmpty() && node.isVisibleToUser) {
-                val area = (rect.width().coerceAtLeast(1) * rect.height().coerceAtLeast(1))
-                // Skip giant full-screen container text duplicates
-                val screenArea = resources.displayMetrics.widthPixels * resources.displayMetrics.heightPixels
-                if (area < screenArea * 0.65f) {
-                    out.add(best to area)
+        try {
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            if (!rect.isEmpty && rect.contains(screenX, screenY)) {
+                val rawText = node.text?.toString()?.trim()
+                val desc = node.contentDescription?.toString()?.trim()
+                val best = when {
+                    !rawText.isNullOrEmpty() -> rawText
+                    !desc.isNullOrEmpty() && desc.length >= 4 -> desc
+                    else -> null
+                }
+                if (!best.isNullOrEmpty() && node.isVisibleToUser) {
+                    val area = (rect.width().coerceAtLeast(1) * rect.height().coerceAtLeast(1))
+                    val screenArea = resources.displayMetrics.widthPixels * resources.displayMetrics.heightPixels
+                    if (area < screenArea * 0.65f) {
+                        out.add(best to area)
+                    }
+                }
+                for (i in 0 until node.childCount) {
+                    collectTextNodesAt(node.getChild(i), screenX, screenY, out)
                 }
             }
-            for (i in 0 until node.childCount) {
-                collectTextNodesAt(node.getChild(i), screenX, screenY, out)
-            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Skipped stale accessibility node", e)
         }
     }
 
@@ -482,6 +485,7 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
                 minimumHeight = dp(36)
                 stateListAnimator = null
                 setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     if (latestTranslationForCopy.isNotEmpty()) {
                         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("VibeKey Bangla", latestTranslationForCopy))

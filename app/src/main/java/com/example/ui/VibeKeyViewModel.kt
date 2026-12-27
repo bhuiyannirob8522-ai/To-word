@@ -19,6 +19,7 @@ import com.example.data.TranslateStyle
 import com.example.data.VibeKeyRepository
 import com.example.ime.VibeKeyInputMethodService
 import com.example.ime.VibeKeyLensAccessibilityService
+import com.example.ensureFirebaseInitialized
 import com.example.ui.theme.ThemePreference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -350,6 +351,12 @@ class VibeKeyViewModel(application: Application) : AndroidViewModel(application)
     fun explainPreviewMessage(text: String) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
+        if (!ensureFirebaseInitialized(getApplication())) {
+            _lensPreviewState.value = ExplainUiState.Error(
+                "AI config missing in this APK. Add GOOGLE_SERVICES_JSON in GitHub Secrets and rebuild."
+            )
+            return
+        }
         explainJob?.cancel()
         explainJob = viewModelScope.launch {
             _lensPreviewState.value = ExplainUiState.Loading
@@ -387,6 +394,16 @@ class VibeKeyViewModel(application: Application) : AndroidViewModel(application)
     private fun transformNow(rawText: String, style: TranslateStyle) {
         val text = rawText.trim()
         if (text.isEmpty()) return
+        if (!ensureFirebaseInitialized(getApplication())) {
+            _studioState.update {
+                it.copy(
+                    transformState = TransformUiState.Error(
+                        message = "AI config missing in this APK. Add GOOGLE_SERVICES_JSON in GitHub Secrets and rebuild."
+                    )
+                )
+            }
+            return
+        }
 
         transformJob?.cancel()
         transformJob = viewModelScope.launch {
