@@ -112,7 +112,7 @@ fun StyleSegmentedBar(
                                 Modifier.clip(RoundedCornerShape(999.dp))
                             }
                         )
-                        .clickable { onSelect(style) }
+                        .tactileClickable(pressedScale = 0.96f) { onSelect(style) }
                         .testTag("style_${style.wireValue}")
                         .padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 11.dp),
                     contentAlignment = Alignment.Center
@@ -318,20 +318,13 @@ fun VibeBrandMark(
     Box(
         modifier = modifier
             .size(44.dp)
-            .glassPanel(
-                shape = RoundedCornerShape(14.dp),
-                alpha = 0.85f,
-                elevation = 4.dp
-            )
-            .padding(2.dp)
+            .clip(RoundedCornerShape(12.dp))
     ) {
         Image(
-            painter = painterResource(R.drawable.ic_vibekey_logo_pro_1798288483895),
+            painter = painterResource(R.drawable.transkey_logo),
             contentDescription = stringResource(R.string.app_name),
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(13.dp))
+            modifier = Modifier.fillMaxSize()
         )
     }
 }

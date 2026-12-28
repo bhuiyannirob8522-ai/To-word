@@ -125,19 +125,7 @@ fun HistoryScreen(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(primaryGlow.copy(alpha = 0.06f), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.55f
-                    ),
-                    center = Offset(size.width * 0.5f, size.height * 0.08f),
-                    radius = size.maxDimension * 0.55f
-                )
-            },
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -369,7 +357,7 @@ fun HistoryScreen(
                             onLoad = { onLoadItem(item) },
                             onCopy = {
                                 clipboard?.setPrimaryClip(
-                                    ClipData.newPlainText("VibeKey Output", item.outputText)
+                                    ClipData.newPlainText("TransKey Output", item.outputText)
                                 )
                             },
                             onDelete = { onDeleteItem(item.id) }

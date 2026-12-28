@@ -22,7 +22,10 @@ import com.example.data.TranslateStyle
 import com.example.data.VibeKeyRepository
 import com.example.ime.VibeKeyInputMethodService
 import com.example.ime.VibeKeyLensAccessibilityService
+import com.example.ui.theme.DefaultBanglaMode
+import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.ThemePreference
+import com.example.ui.theme.VibeThemeCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -322,6 +325,45 @@ class VibeKeyViewModel(application: Application) : AndroidViewModel(application)
     fun setThemePreference(theme: ThemePreference) {
         viewModelScope.launch {
             repository.setThemePreference(theme)
+        }
+    }
+
+    fun setThemePreset(presetId: String) {
+        val preset = VibeThemeCatalog.presetById(presetId)
+        viewModelScope.launch {
+            repository.setThemePreset(preset.id)
+            // Keep explicit light/dark preference synced so selecting Frosted or dark presets applies immediately.
+            repository.setThemePreference(if (preset.isDark) ThemePreference.DARK else ThemePreference.LIGHT)
+        }
+    }
+
+    fun setAccentId(accentId: String) {
+        viewModelScope.launch {
+            repository.setAccentId(accentId)
+        }
+    }
+
+    fun setHapticStrength(strength: HapticStrength) {
+        viewModelScope.launch {
+            repository.setHapticStrength(strength)
+        }
+    }
+
+    fun setKeySoundEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setKeySoundEnabled(enabled)
+        }
+    }
+
+    fun setKeyPopupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setKeyPopupEnabled(enabled)
+        }
+    }
+
+    fun setDefaultBanglaMode(mode: DefaultBanglaMode) {
+        viewModelScope.launch {
+            repository.setDefaultBanglaMode(mode)
         }
     }
 

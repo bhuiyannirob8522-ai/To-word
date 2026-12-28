@@ -1,242 +1,24 @@
 package com.example.ime
 
+import kotlin.math.abs
+
 /**
- * Deterministic Ridmik / Avro-inspired Romanized Banglish -> Bengali script transliterator.
- * Runs 100% on-device with zero latency and returns ranked candidate suggestions.
+ * Deterministic Ridmik / Avro-inspired Romanized Banglish -> Bengali script transliterator
+ * upgraded with:
+ * - Rich BanglishLexicon (400+ words including English-in-Bangla loanwords like science -> সায়েন্স)
+ * - Prefix completion BEFORE finishing typing (e.g., "sci" -> সায়েন্স, "bangl" -> বাংলা/বাংলাদেশ)
+ * - Phonetic skeleton & fuzzy edit-distance ranking
+ * - Personal learned word frequency boosting
  */
 object BanglaPhoneticEngine {
 
-    private val COMMON_WORDS = mapOf(
-        "ami" to "আমি",
-        "amake" to "আমাকে",
-        "amar" to "আমার",
-        "amra" to "আমরা",
-        "amader" to "আমাদের",
-        "tumi" to "তুমি",
-        "tomake" to "তোমাকে",
-        "tomar" to "তোমার",
-        "tomra" to "তোমরা",
-        "tomader" to "তোমাদের",
-        "apni" to "আপনি",
-        "apnar" to "আপনার",
-        "apnake" to "আপনাকে",
-        "tui" to "তুই",
-        "tor" to "তোর",
-        "toke" to "তোকে",
-        "se" to "সে",
-        "she" to "সে",
-        "tar" to "তার",
-        "take" to "তাকে",
-        "tara" to "তারা",
-        "tader" to "তাদের",
-        "ora" to "ওরা",
-        "oder" to "ওদের",
-        "kemon" to "কেমন",
-        "acho" to "আছো",
-        "achen" to "আছেন",
-        "achis" to "আছিস",
-        "achi" to "আছি",
-        "asi" to "আছি",
-        "ase" to "আছে",
-        "ache" to "আছে",
-        "nei" to "নেই",
-        "nai" to "নাই",
-        "valo" to "ভালো",
-        "bhalo" to "ভালো",
-        "valobashi" to "ভালোবাসি",
-        "bhalobashi" to "ভালোবাসি",
-        "bhalobasha" to "ভালোবাসা",
-        "valobasha" to "ভালোবাসা",
-        "bangla" to "বাংলা",
-        "bangladesh" to "বাংলাদেশ",
-        "dhaka" to "ঢাকা",
-        "bondhu" to "বন্ধু",
-        "bhai" to "ভাই",
-        "vai" to "ভাই",
-        "vaia" to "ভাইয়া",
-        "bhaiya" to "ভাইয়া",
-        "apu" to "আপু",
-        "dost" to "দোস্ত",
-        "ki" to "কি",
-        "kee" to "কী",
-        "kobe" to "কবে",
-        "kothay" to "কোথায়",
-        "kotha" to "কথা",
-        "koto" to "কত",
-        "keno" to "কেন",
-        "kivabe" to "কিভাবে",
-        "kar" to "কার",
-        "ekhon" to "এখন",
-        "ekhono" to "এখনো",
-        "aj" to "আজ",
-        "ajke" to "আজকে",
-        "kal" to "কাল",
-        "kalke" to "কালকে",
-        "porshu" to "পরশু",
-        "kore" to "করে",
-        "koro" to "করো",
-        "koren" to "করেন",
-        "korbo" to "করব",
-        "korbi" to "করবি",
-        "korchi" to "করছি",
-        "kortesi" to "করতেছি",
-        "korish" to "করিস",
-        "korte" to "করতে",
-        "hobe" to "হবে",
-        "hoy" to "হয়",
-        "hoyeche" to "হয়েছে",
-        "hoise" to "হয়েছে",
-        "hoye" to "হয়ে",
-        "hoyni" to "হয়নি",
-        "parbo" to "পারব",
-        "pari" to "পারি",
-        "paro" to "পারো",
-        "pare" to "পারে",
-        "lagbe" to "লাগবে",
-        "lagse" to "লাগছে",
-        "lagche" to "লাগছে",
-        "chai" to "চাই",
-        "chao" to "চাও",
-        "dao" to "দাও",
-        "diyo" to "দিও",
-        "jao" to "যাও",
-        "jabo" to "যাব",
-        "jacchi" to "যাচ্ছি",
-        "jaitesi" to "যাইতেছি",
-        "asho" to "আসো",
-        "esho" to "এসো",
-        "ashbo" to "আসব",
-        "aschi" to "আসছি",
-        "khobor" to "খবর",
-        "shundor" to "সুন্দর",
-        "sundor" to "সুন্দর",
-        "onek" to "অনেক",
-        "beshi" to "বেশি",
-        "kom" to "কম",
-        "kintu" to "কিন্তু",
-        "na" to "না",
-        "nh" to "না",
-        "ha" to "হ্যাঁ",
-        "haa" to "হ্যাঁ",
-        "han" to "হ্যাঁ",
-        "ji" to "জি",
-        "shob" to "সব",
-        "sob" to "সব",
-        "shobai" to "সবাই",
-        "sobai" to "সবাই",
-        "kichu" to "কিছু",
-        "kisu" to "কিছু",
-        "mon" to "মন",
-        "pran" to "প্রাণ",
-        "gan" to "গান",
-        "chobi" to "ছবি",
-        "desh" to "দেশ",
-        "manush" to "মানুষ",
-        "ghor" to "ঘর",
-        "bari" to "বাড়ি",
-        "basha" to "বাসা",
-        "kaj" to "কাজ",
-        "kaaj" to "কাজ",
-        "taka" to "টাকা",
-        "somoy" to "সময়",
-        "shomoy" to "সময়",
-        "din" to "দিন",
-        "rat" to "রাত",
-        "raat" to "রাত",
-        "sokal" to "সকাল",
-        "shokal" to "সকাল",
-        "dupur" to "দুপুর",
-        "bikal" to "বিকাল",
-        "sondha" to "সন্ধ্যা",
-        "khabar" to "খাবার",
-        "khabo" to "খাব",
-        "khaise" to "খাইছে",
-        "kheyecho" to "খেয়েছো",
-        "pani" to "পানি",
-        "cha" to "চা",
-        "bhat" to "ভাত",
-        "ghum" to "ঘুম",
-        "ghumabo" to "ঘুমাব",
-        "dekha" to "দেখা",
-        "dekhi" to "দেখি",
-        "dekho" to "দেখো",
-        "shona" to "শোনা",
-        "khela" to "খেলা",
-        "kosto" to "কষ্ট",
-        "khushi" to "খুশি",
-        "rag" to "রাগ",
-        "bhoy" to "ভয়",
-        "voy" to "ভয়",
-        "asha" to "আশা",
-        "shotti" to "সত্যি",
-        "sotti" to "সত্যি",
-        "dorkar" to "দরকার",
-        "dhonnobad" to "ধন্যবাদ",
-        "shuru" to "শুরু",
-        "shesh" to "শেষ",
-        "sesh" to "শেষ",
-        "notun" to "নতুন",
-        "purano" to "পুরানো",
-        "boro" to "বড়",
-        "choto" to "ছোট",
-        "thik" to "ঠিক",
-        "bhul" to "ভুল",
-        "vul" to "ভুল",
-        "eta" to "এটা",
-        "ota" to "ওটা",
-        "sheta" to "সেটা",
-        "ekhane" to "এখানে",
-        "okhane" to "ওখানে",
-        "shekhane" to "সেখানে",
-        "ei" to "এই",
-        "oi" to "ওই",
-        "sei" to "সেই",
-        "ar" to "আর",
-        "aar" to "আর",
-        "ba" to "বা",
-        "to" to "তো",
-        "tai" to "তাই",
-        "jodi" to "যদি",
-        "tahole" to "তাহলে",
-        "jokhon" to "যখন",
-        "tokhon" to "তখন",
-        "porikkha" to "পরীক্ষা",
-        "bondho" to "বন্ধ",
-        "khola" to "খোলা",
-        "bolo" to "বলো",
-        "bolen" to "বলেন",
-        "bolbo" to "বলব",
-        "bolchi" to "বলছি",
-        "bolsi" to "বলছি",
-        "shuno" to "শোনো",
-        "darao" to "দাঁড়াও",
-        "bosho" to "বসো",
-        "boso" to "বসো",
-        "cholo" to "চলো",
-        "colo" to "চলো",
-        "ek" to "এক",
-        "dui" to "দুই",
-        "tin" to "তিন",
-        "char" to "চার",
-        "pach" to "পাঁচ",
-        "panch" to "পাঁচ",
-        "salam" to "সালাম",
-        "assalamu" to "আসসালামু",
-        "alaikum" to "আলাইকুম",
-        "inshallah" to "ইনশাআল্লাহ",
-        "alhamdulillah" to "আলহামদুলিল্লাহ",
-        "mashallah" to "মাশাআল্লাহ",
-        "allah" to "আল্লাহ",
-        "hafez" to "হাফেজ",
-        "ma" to "মা",
-        "baba" to "বাবা",
-        "bon" to "বোন",
-        "ammu" to "আম্মু",
-        "abbu" to "আব্বু",
-        "chacha" to "চাচা",
-        "mama" to "মামা",
-        "khala" to "খালা"
-    )
+    private val latinSkeletonIndex: Map<String, List<String>> by lazy {
+        BanglishLexicon.latinKeys.groupBy { KeyboardSuggestionEngine.latinSkeleton(it) }
+    }
+
+    private val banglaPriorMap: Map<String, Int> by lazy {
+        BanglaVocab.words.withIndex().associate { (idx, w) -> w to (BanglaVocab.words.size - idx) }
+    }
 
     // Longest-match-first consonant / conjunct / special tokens
     private val CONSONANTS = listOf(
@@ -329,24 +111,103 @@ object BanglaPhoneticEngine {
     fun suggestions(rawInput: String): List<String> {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return emptyList()
-        val lower = trimmed.lowercase()
-        val list = mutableListOf<String>()
-        COMMON_WORDS[lower]?.let { list.add(it) }
-        val phonetic = transliterate(trimmed)
-        if (phonetic.isNotBlank() && phonetic !in list) list.add(phonetic)
-        // Alternate explicit 'o' -> 'ো' variant for Ridmik feel when helpful
-        if (lower.endsWith("o") && !list.any { it.endsWith("ো") }) {
-            val withOkar = phonetic.trimEnd() + "ো"
-            if (withOkar.length <= 24) list.add(withOkar)
+
+        // Direct cross-script recovery if Devanagari text is passed
+        BanglishLexicon.devanagariToBangla[trimmed]?.let { recovered ->
+            return listOf(recovered, trimmed)
         }
-        if (trimmed !in list) list.add(trimmed)
-        return list.take(3)
+
+        val lower = trimmed.lowercase()
+        val scored = LinkedHashMap<String, Int>()
+
+        fun addCandidate(bn: String, score: Int) {
+            if (bn.isBlank()) return
+            val boosted = score + PersonalDictionaryStore.frequencyOf(bn) * 160 + (banglaPriorMap[bn] ?: 0) / 8
+            val prev = scored[bn]
+            if (prev == null || boosted > prev) {
+                scored[bn] = boosted
+            }
+        }
+
+        // 1. Exact Banglish/loanword lexicon match (highest accuracy)
+        BanglishLexicon.wordMap[lower]?.let { addCandidate(it, 12_000) }
+
+        // 2. Prefix completion in BanglishLexicon (predicts BEFORE finishing typing!)
+        if (lower.length >= 2) {
+            BanglishLexicon.latinKeys.forEach { key ->
+                if (key.startsWith(lower) && key != lower) {
+                    val bn = BanglishLexicon.wordMap[key] ?: return@forEach
+                    val score = 7_500 - (key.length - lower.length) * 80
+                    addCandidate(bn, score)
+                }
+            }
+        }
+
+        // 3. Phonetic skeleton match (e.g., "sience", "sayens", "saiens" -> "সায়েন্স")
+        if (lower.length >= 2) {
+            val skel = KeyboardSuggestionEngine.latinSkeleton(lower)
+            latinSkeletonIndex[skel]?.forEach { key ->
+                val bn = BanglishLexicon.wordMap[key] ?: return@forEach
+                addCandidate(bn, 6_400 - abs(key.length - lower.length) * 40)
+            }
+        }
+
+        // 4. Deterministic rule-based Avro transliteration
+        val phonetic = transliterateRules(trimmed)
+        if (phonetic.isNotBlank()) {
+            addCandidate(phonetic, 5_600)
+            // Also check personal learned Bangla words & BanglaVocab starting with phonetic output
+            if (phonetic.length >= 2) {
+                PersonalDictionaryStore.learnedWordsStartingWith(phonetic, isBangla = true, limit = 4)
+                    .forEach { (w, freq) -> addCandidate(w, 8_200 + freq * 120) }
+                BanglaVocab.words.forEach { word ->
+                    if (word.startsWith(phonetic) && word != phonetic) {
+                        addCandidate(word, 5_900 - (word.length - phonetic.length) * 35)
+                    }
+                }
+            }
+        }
+
+        // 5. Fuzzy typo fallback across BanglishLexicon (for words len >= 4)
+        if (lower.length >= 4 && scored.size < 3) {
+            val maxDist = if (lower.length >= 6) 2 else 1
+            BanglishLexicon.latinKeys.forEach { key ->
+                if (key == lower || abs(key.length - lower.length) > maxDist) return@forEach
+                val d = KeyboardSuggestionEngine.damerauLevenshtein(lower, key, maxDist)
+                if (d in 1..maxDist) {
+                    val bn = BanglishLexicon.wordMap[key] ?: return@forEach
+                    addCandidate(bn, if (d == 1) 4_800 else 3_900)
+                }
+            }
+        }
+
+        val ranked = scored.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .toMutableList()
+
+        // Ensure raw Romanized word can still be picked as 3rd fallback if space remains
+        if (ranked.size < 3 && trimmed !in ranked) {
+            ranked.add(trimmed)
+        }
+
+        // Subtle 'ো' alternative when helpful and slots still open
+        if (ranked.size < 3 && lower.endsWith("o") && phonetic.isNotBlank() && !ranked.any { it.endsWith("ো") }) {
+            val withOkar = phonetic.trimEnd() + "ো"
+            if (withOkar.length <= 24) ranked.add(withOkar)
+        }
+
+        return ranked.take(3)
     }
 
     fun transliterate(input: String): String {
         if (input.isEmpty()) return ""
-        COMMON_WORDS[input.lowercase()]?.let { return it }
+        BanglishLexicon.devanagariToBangla[input]?.let { return it }
+        BanglishLexicon.wordMap[input.lowercase()]?.let { return it }
+        return transliterateRules(input)
+    }
 
+    private fun transliterateRules(input: String): String {
         val sb = StringBuilder()
         var i = 0
         var afterConsonant = false
@@ -354,7 +215,6 @@ object BanglaPhoneticEngine {
         while (i < input.length) {
             val ch = input[i]
 
-            // Digits to Bengali numerals
             DIGITS[ch]?.let {
                 sb.append(it)
                 afterConsonant = false
@@ -362,7 +222,6 @@ object BanglaPhoneticEngine {
                 continue
             }
 
-            // Special Avro marks
             when (ch) {
                 ':' -> {
                     sb.append('ঃ')
@@ -383,7 +242,6 @@ object BanglaPhoneticEngine {
                     continue
                 }
                 '`' -> {
-                    // Force break / hasanta
                     sb.append('্')
                     afterConsonant = false
                     i++
@@ -391,13 +249,11 @@ object BanglaPhoneticEngine {
                 }
             }
 
-            // Try matching a vowel token
             val matchedVowel = matchVowel(input, i)
             if (matchedVowel != null) {
                 val (len, ind, kar) = matchedVowel
                 val token = input.substring(i, i + len)
                 if (afterConsonant) {
-                    // Inside a word, trailing 'a' usually becomes 'া' and 'o' is inherent
                     if (token == "o" && i == input.length - 1) {
                         sb.append("")
                     } else if (token == "a" && i == 0) {
@@ -406,7 +262,6 @@ object BanglaPhoneticEngine {
                         sb.append(kar)
                     }
                 } else {
-                    // Word-initial 'a' when followed by consonant + 'a'/'i' feels like 'আ' or 'অ'
                     if (token == "a" && i == 0 && input.length >= 2) {
                         sb.append("আ")
                     } else {
@@ -418,7 +273,6 @@ object BanglaPhoneticEngine {
                 continue
             }
 
-            // Try matching a consonant token
             val matchedConsonant = matchConsonant(input, i)
             if (matchedConsonant != null) {
                 val (len, bn) = matchedConsonant

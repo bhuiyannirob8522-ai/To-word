@@ -3,6 +3,8 @@ package com.example.data
 import android.content.Context
 import com.example.ensureFirebaseInitialized
 import com.example.ensureReleaseAppCheckInstalled
+import com.example.ui.theme.DefaultBanglaMode
+import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.ThemePreference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -159,6 +161,30 @@ class VibeKeyRepository(context: Context) {
 
     suspend fun setThemePreference(theme: ThemePreference) {
         settingsStore.setThemePreference(theme)
+    }
+
+    suspend fun setThemePreset(presetId: String) {
+        settingsStore.setThemePreset(presetId)
+    }
+
+    suspend fun setAccentId(accentId: String) {
+        settingsStore.setAccentId(accentId)
+    }
+
+    suspend fun setHapticStrength(strength: HapticStrength) {
+        settingsStore.setHapticStrength(strength)
+    }
+
+    suspend fun setKeySoundEnabled(enabled: Boolean) {
+        settingsStore.setKeySoundEnabled(enabled)
+    }
+
+    suspend fun setKeyPopupEnabled(enabled: Boolean) {
+        settingsStore.setKeyPopupEnabled(enabled)
+    }
+
+    suspend fun setDefaultBanglaMode(mode: DefaultBanglaMode) {
+        settingsStore.setDefaultBanglaMode(mode)
     }
 
     suspend fun setPersonalApiKey(rawKey: String) {

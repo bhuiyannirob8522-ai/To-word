@@ -1,6 +1,6 @@
 {
-  "name": "VibeKey",
-  "description": "Real-time two-way AI keyboard text transformer between Banglish/Bengali and Gen-Z English with Low, Normal, and Chaotic vibe intensity.",
+  "name": "TransKey",
+  "description": "Simple Ridmik-style two-way AI keyboard and translator between Banglish/Bengali and English (Gen-Z & Normal), with 5 Bangla layouts and Bangla Screen Lens.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.example.ui.theme.DefaultBanglaMode
+import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.ThemePreference
 import org.json.JSONObject
 
@@ -72,6 +74,12 @@ data class AppSettings(
     val showJsonPreview: Boolean = false,
     val debounceMs: Long = 650L,
     val themePreference: ThemePreference = ThemePreference.DARK,
+    val themePresetId: String = "obsidian",
+    val accentId: String = "sky",
+    val hapticStrength: HapticStrength = HapticStrength.LIGHT,
+    val keySoundEnabled: Boolean = false,
+    val keyPopupEnabled: Boolean = true,
+    val defaultBanglaMode: DefaultBanglaMode = DefaultBanglaMode.PROBHAT,
     val hasPersonalApiKey: Boolean = false,
     val personalApiKeyMask: String = ""
 )

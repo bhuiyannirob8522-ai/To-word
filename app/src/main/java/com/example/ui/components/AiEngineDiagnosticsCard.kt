@@ -504,7 +504,7 @@ fun AiEngineDiagnosticsCard(
                             TextButton(
                                 onClick = {
                                     clipboard?.setPrimaryClip(
-                                        ClipData.newPlainText("VibeKey SHA-256", diagnostics.signingSha256)
+                                        ClipData.newPlainText("TransKey SHA-256", diagnostics.signingSha256)
                                     )
                                     copiedSha = true
                                 },

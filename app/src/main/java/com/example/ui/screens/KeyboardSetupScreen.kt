@@ -86,9 +86,14 @@ import com.example.ime.VibeKeyLensAccessibilityService
 import com.example.ui.KeyboardStatus
 import com.example.ui.components.AiEngineDiagnosticsCard
 import com.example.ui.components.StyleSegmentedBar
+import com.example.ui.components.ThemeFeedbackCard
 import com.example.ui.components.TranslationShimmer
+import com.example.ui.components.VibeBrandMark
 import com.example.ui.components.claySurface
 import com.example.ui.components.glassPanel
+import com.example.ui.components.tactileClickable
+import com.example.ui.theme.DefaultBanglaMode
+import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.NotoSansBengaliFontFamily
 import com.example.ui.theme.ThemePreference
 import kotlin.math.roundToInt
@@ -111,6 +116,12 @@ fun KeyboardSetupScreen(
     onSetShowJsonPreview: (Boolean) -> Unit,
     onSetDebounceMs: (Long) -> Unit,
     onSetThemePreference: (ThemePreference) -> Unit,
+    onSetThemePreset: (String) -> Unit,
+    onSetAccentId: (String) -> Unit,
+    onSetHapticStrength: (HapticStrength) -> Unit,
+    onSetKeySoundEnabled: (Boolean) -> Unit,
+    onSetKeyPopupEnabled: (Boolean) -> Unit,
+    onSetDefaultBanglaMode: (DefaultBanglaMode) -> Unit,
     diagnostics: AiDiagnosticsSnapshot,
     connectionTestState: ConnectionTestState,
     keySaveStatus: String?,
@@ -147,19 +158,7 @@ fun KeyboardSetupScreen(
     val tertiaryGlow = MaterialTheme.colorScheme.tertiary
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(primaryGlow.copy(alpha = 0.06f), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.55f
-                    ),
-                    center = Offset(size.width * 0.5f, size.height * 0.08f),
-                    radius = size.maxDimension * 0.55f
-                )
-            },
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -217,124 +216,71 @@ fun KeyboardSetupScreen(
                     }
                 }
 
-                // Hero Artwork inside Frosted Glass Bezel
-                Box(
+                // Simple Ridmik-style TransKey Status Card
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .glassPanel(
-                            shape = RoundedCornerShape(30.dp),
-                            accentGlow = primaryGlow,
-                            secondaryGlow = secondaryGlow,
-                            borderWidth = 1.4.dp,
-                            alpha = 0.55f,
-                            elevation = 16.dp
+                            shape = RoundedCornerShape(16.dp),
+                            borderWidth = 1.dp,
+                            elevation = 0.dp
                         )
-                        .padding(6.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
+                    VibeBrandMark(
+                        modifier = Modifier.size(52.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.img_keyboard_hero_pro_1798288483634),
-                            contentDescription = stringResource(R.string.setup_hero_cd),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 9f)
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, Color(0xBB090A0F))
-                                    )
-                                )
-                        )
-                        // Frosted glass bottom status pill
+                        val statusColor = when {
+                            keyboardStatus.isSelected -> primaryGlow
+                            keyboardStatus.isEnabled -> MaterialTheme.colorScheme.secondary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                         Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(12.dp)
-                                .glassPanel(
-                                    shape = RoundedCornerShape(18.dp),
-                                    accentGlow = when {
-                                        keyboardStatus.isSelected -> primaryGlow
-                                        keyboardStatus.isEnabled -> secondaryGlow
-                                        else -> tertiaryGlow
-                                    },
-                                    alpha = 0.58f,
-                                    elevation = 8.dp
-                                )
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(11.dp)
-                                        .claySurface(
-                                            baseColor = when {
-                                                keyboardStatus.isSelected -> primaryGlow
-                                                keyboardStatus.isEnabled -> secondaryGlow
-                                                else -> tertiaryGlow
-                                            },
-                                            cornerRadius = 999.dp,
-                                            elevation = 4.dp,
-                                            highlightAlpha = 0.5f
-                                        )
-                                )
-                                Text(
-                                    text = when {
-                                        keyboardStatus.isSelected -> stringResource(R.string.setup_status_active)
-                                        keyboardStatus.isEnabled -> stringResource(R.string.setup_status_enabled)
-                                        else -> stringResource(R.string.setup_status_off)
-                                    },
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White
-                                )
-                            }
-                            if (keyboardStatus.isSelected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = primaryGlow
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_ui_keyboard),
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.9f)
-                                )
-                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(statusColor)
+                            )
+                            Text(
+                                text = when {
+                                    keyboardStatus.isSelected -> stringResource(R.string.setup_status_active)
+                                    keyboardStatus.isEnabled -> stringResource(R.string.setup_status_enabled)
+                                    else -> stringResource(R.string.setup_status_off)
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = statusColor
+                            )
                         }
                     }
-                }
-
-                // Draggable Bangla Screen Lens Card
-                ScreenLensCard(
-                    isLensEnabled = keyboardStatus.isLensEnabled,
-                    isOverlayShowing = isOverlayShowing,
-                    previewState = lensPreviewState,
-                    onEnableLens = {
-                        context.startActivity(
-                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(
-                                Intent.FLAG_ACTIVITY_NEW_TASK
-                            )
+                    if (keyboardStatus.isSelected) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = stringResource(R.string.setup_status_active),
+                            tint = primaryGlow
                         )
-                    },
-                    onToggleFloatingLens = {
-                        VibeKeyLensAccessibilityService.toggleOverlayIfConnected()
-                    },
-                    onExplainSample = onExplainPreviewMessage
-                )
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_ui_keyboard),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
 
                 // Keyboard Activation Steps (Glass Card + Clay CTAs)
                 Column(
@@ -388,7 +334,7 @@ fun KeyboardSetupScreen(
                                 elevation = 12.dp,
                                 highlightAlpha = 0.45f
                             )
-                            .clickable {
+                            .tactileClickable {
                                 context.startActivity(
                                     Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(
                                         Intent.FLAG_ACTIVITY_NEW_TASK
@@ -450,7 +396,7 @@ fun KeyboardSetupScreen(
                                     )
                                 }
                             )
-                            .clickable(enabled = pickEnabled) {
+                            .tactileClickable(enabled = pickEnabled) {
                                 val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                                 imm?.showInputMethodPicker()
                             }
@@ -474,15 +420,16 @@ fun KeyboardSetupScreen(
                     }
                 }
 
-                // AI Engine, Optional Gemini API Key & App Check Diagnostics Card
-                AiEngineDiagnosticsCard(
+                // Theme Studio, Live Keyboard Preview & Tap Feedback
+                ThemeFeedbackCard(
                     settings = settings,
-                    diagnostics = diagnostics,
-                    connectionTestState = connectionTestState,
-                    keySaveStatus = keySaveStatus,
-                    onSaveApiKey = onSaveApiKey,
-                    onClearApiKey = onClearApiKey,
-                    onTestConnection = onTestConnection
+                    onSelectPreset = onSetThemePreset,
+                    onSelectAccent = onSetAccentId,
+                    onSelectThemePreference = onSetThemePreference,
+                    onSelectBanglaMode = onSetDefaultBanglaMode,
+                    onSelectHapticStrength = onSetHapticStrength,
+                    onToggleKeySound = onSetKeySoundEnabled,
+                    onToggleKeyPopup = onSetKeyPopupEnabled
                 )
 
                 // Preferences Glass Card
@@ -615,60 +562,36 @@ fun KeyboardSetupScreen(
                         )
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = stringResource(R.string.pref_theme_label),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ThemePreference.entries.forEach { pref ->
-                                val selected = settings.themePreference == pref
-                                val label = when (pref) {
-                                    ThemePreference.SYSTEM -> stringResource(R.string.pref_theme_system)
-                                    ThemePreference.DARK -> stringResource(R.string.pref_theme_dark)
-                                    ThemePreference.LIGHT -> stringResource(R.string.pref_theme_light)
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .defaultMinSize(minHeight = 44.dp)
-                                        .then(
-                                            if (selected) {
-                                                Modifier.claySurface(
-                                                    baseColor = primaryGlow,
-                                                    cornerRadius = 999.dp,
-                                                    elevation = 8.dp,
-                                                    highlightAlpha = 0.42f
-                                                )
-                                            } else {
-                                                Modifier.glassPanel(
-                                                    shape = RoundedCornerShape(999.dp),
-                                                    accentGlow = secondaryGlow,
-                                                    alpha = 0.5f,
-                                                    elevation = 3.dp
-                                                )
-                                            }
-                                        )
-                                        .clickable { onSetThemePreference(pref) }
-                                        .padding(horizontal = 10.dp, vertical = 10.dp)
-                                        .testTag("theme_${pref.name.lowercase()}"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
+
+                // AI Engine, Optional Gemini API Key & App Check Diagnostics Card
+                AiEngineDiagnosticsCard(
+                    settings = settings,
+                    diagnostics = diagnostics,
+                    connectionTestState = connectionTestState,
+                    keySaveStatus = keySaveStatus,
+                    onSaveApiKey = onSaveApiKey,
+                    onClearApiKey = onClearApiKey,
+                    onTestConnection = onTestConnection
+                )
+
+                // Draggable Bangla Screen Lens Card
+                ScreenLensCard(
+                    isLensEnabled = keyboardStatus.isLensEnabled,
+                    isOverlayShowing = isOverlayShowing,
+                    previewState = lensPreviewState,
+                    onEnableLens = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK
+                            )
+                        )
+                    },
+                    onToggleFloatingLens = {
+                        VibeKeyLensAccessibilityService.toggleOverlayIfConnected()
+                    },
+                    onExplainSample = onExplainPreviewMessage
+                )
 
                 Spacer(modifier = Modifier.height(20.dp))
             }

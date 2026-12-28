@@ -45,6 +45,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private const val TAG = "VibeKeyLens"
+private const val LENS_IDLE_COLLAPSE_MS = 5_000L
+private const val LENS_ACTIVE_DP = 44
+private const val LENS_DOCKED_WIDTH_DP = 24
+private const val LENS_DOCKED_HEIGHT_DP = 38
 
 class VibeKeyLensAccessibilityService : AccessibilityService() {
 
@@ -53,11 +57,17 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
     private lateinit var repository: VibeKeyRepository
 
     private var lensView: View? = null
+    private var lensIconView: ImageView? = null
     private var lensParams: WindowManager.LayoutParams? = null
     private var popupView: View? = null
     private var popupParams: WindowManager.LayoutParams? = null
     private var explainJob: Job? = null
+    private var idleCollapseJob: Job? = null
     private var lastScannedText: String? = null
+    private var isCollapsed: Boolean = false
+    private var dockedRight: Boolean = true
+    private var expandedX: Int = 0
+    private var expandedY: Int = 0
 
     private var popupOriginalText: TextView? = null
     private var popupTranslationText: TextView? = null
@@ -104,9 +114,18 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
     }
 
     fun showOverlay() {
-        if (lensView != null) return
+        if (lensView != null) {
+            expandLens()
+            scheduleIdleCollapse()
+            return
+        }
         val metrics = resources.displayMetrics
-        val lensSizePx = dp(58)
+        val lensSizePx = dp(LENS_ACTIVE_DP)
+        expandedX = (metrics.widthPixels - lensSizePx - dp(12)).coerceAtLeast(0)
+        expandedY = (metrics.heightPixels * 0.42f).toInt()
+        dockedRight = true
+        isCollapsed = false
+
         val params = WindowManager.LayoutParams(
             lensSizePx,
             lensSizePx,
@@ -116,8 +135,8 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (metrics.widthPixels - lensSizePx - dp(16)).coerceAtLeast(0)
-            y = (metrics.heightPixels * 0.42f).toInt()
+            x = expandedX
+            y = expandedY
         }
 
         val bubble = createLensBubbleView()
@@ -126,15 +145,18 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
         try {
             windowManager.addView(bubble, params)
             _isOverlayVisible.value = true
+            scheduleIdleCollapse()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to add lens overlay", e)
             lensView = null
+            lensIconView = null
             lensParams = null
             _isOverlayVisible.value = false
         }
     }
 
     fun hideOverlay() {
+        idleCollapseJob?.cancel()
         explainJob?.cancel()
         hidePopup()
         lensView?.let {
@@ -144,8 +166,87 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
             }
         }
         lensView = null
+        lensIconView = null
         lensParams = null
+        isCollapsed = false
         _isOverlayVisible.value = false
+    }
+
+    private fun scheduleIdleCollapse() {
+        idleCollapseJob?.cancel()
+        if (lensView == null || popupView != null) return
+        idleCollapseJob = serviceScope.launch {
+            kotlinx.coroutines.delay(LENS_IDLE_COLLAPSE_MS)
+            if (lensView != null && popupView == null && !isCollapsed) {
+                collapseLensToEdge()
+            }
+        }
+    }
+
+    private fun collapseLensToEdge() {
+        val view = lensView ?: return
+        val params = lensParams ?: return
+        val metrics = resources.displayMetrics
+        expandedX = params.x
+        expandedY = params.y
+        val centerX = params.x + params.width / 2
+        dockedRight = centerX >= metrics.widthPixels / 2
+        isCollapsed = true
+
+        val dockedW = dp(LENS_DOCKED_WIDTH_DP)
+        val dockedH = dp(LENS_DOCKED_HEIGHT_DP)
+        view.background = ImeUiDrawables.liquidGlassEdgePill(this, dockedRight)
+        lensIconView?.apply {
+            setColorFilter(ImeUiDrawables.COLOR_DARK_TEXT)
+            setPadding(
+                dp(if (dockedRight) 5 else 3),
+                dp(9),
+                dp(if (dockedRight) 3 else 5),
+                dp(9)
+            )
+        }
+        view.animate().alpha(0.55f).scaleX(0.95f).scaleY(0.95f).setDuration(200).start()
+
+        params.width = dockedW
+        params.height = dockedH
+        params.x = if (dockedRight) (metrics.widthPixels - dockedW).coerceAtLeast(0) else 0
+        params.y = expandedY.coerceIn(dp(48), (metrics.heightPixels - dockedH - dp(24)).coerceAtLeast(dp(48)))
+        try {
+            windowManager.updateViewLayout(view, params)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun expandLens() {
+        val view = lensView ?: return
+        val params = lensParams ?: return
+        if (!isCollapsed) {
+            view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
+            return
+        }
+        val metrics = resources.displayMetrics
+        val sizePx = dp(LENS_ACTIVE_DP)
+        isCollapsed = false
+
+        view.background = ImeUiDrawables.liquidGlassLensBubble(this)
+        lensIconView?.apply {
+            setColorFilter(ImeUiDrawables.COLOR_LIME)
+            setPadding(dp(11), dp(11), dp(11), dp(11))
+        }
+        view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start()
+
+        params.width = sizePx
+        params.height = sizePx
+        params.x = if (dockedRight) {
+            (metrics.widthPixels - sizePx - dp(12)).coerceAtLeast(0)
+        } else {
+            dp(12)
+        }
+        params.y = params.y.coerceIn(dp(28), (metrics.heightPixels - sizePx - dp(24)).coerceAtLeast(dp(28)))
+        try {
+            windowManager.updateViewLayout(view, params)
+        } catch (_: Exception) {
+        }
     }
 
     fun toggleOverlay() {
@@ -156,20 +257,21 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
     private fun createLensBubbleView(): View {
         val container = FrameLayout(this).apply {
             background = ImeUiDrawables.liquidGlassLensBubble(this@VibeKeyLensAccessibilityService)
-            elevation = dp(14).toFloat()
+            elevation = dp(10).toFloat()
         }
 
         val icon = ImageView(this).apply {
             setImageResource(R.drawable.ic_kb_lens)
             setColorFilter(ImeUiDrawables.COLOR_LIME)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            contentDescription = "VibeKey Screen Lens"
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            contentDescription = "TransKey Screen Lens"
+            setPadding(dp(11), dp(11), dp(11), dp(11))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
+        lensIconView = icon
         container.addView(icon)
 
         var initialX = 0
@@ -177,17 +279,23 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
         var initialTouchX = 0f
         var initialTouchY = 0f
         var moved = false
+        var wokeFromCollapsed = false
 
         container.setOnTouchListener { v, event ->
             val params = lensParams ?: return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    idleCollapseJob?.cancel()
+                    wokeFromCollapsed = isCollapsed
+                    if (isCollapsed) {
+                        expandLens()
+                    }
                     initialX = params.x
                     initialY = params.y
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
                     moved = false
-                    v.animate().scaleX(1.12f).scaleY(1.12f).setDuration(90).start()
+                    v.animate().alpha(1f).scaleX(1.12f).scaleY(1.12f).setDuration(90).start()
                     true
                 }
 
@@ -214,7 +322,7 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
                     val centerY = params.y + params.height / 2
                     if (moved) {
                         inspectAndTranslateAt(centerX, centerY)
-                    } else {
+                    } else if (!wokeFromCollapsed) {
                         // Quick tap toggles popup visibility or rescans current area
                         if (popupView != null) {
                             hidePopup()
@@ -222,6 +330,7 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
                             inspectAndTranslateAt(centerX, centerY)
                         }
                     }
+                    scheduleIdleCollapse()
                     true
                 }
 
@@ -482,7 +591,7 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
                     it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     if (latestTranslationForCopy.isNotEmpty()) {
                         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("VibeKey Bangla", latestTranslationForCopy))
+                        cm?.setPrimaryClip(ClipData.newPlainText("TransKey Bangla", latestTranslationForCopy))
                         text = "Copied!"
                     }
                 }
@@ -565,6 +674,7 @@ class VibeKeyLensAccessibilityService : AccessibilityService() {
         popupParams = null
         lastScannedText = null
         latestTranslationForCopy = ""
+        scheduleIdleCollapse()
     }
 
     private fun dp(value: Int): Int =

@@ -102,6 +102,7 @@ import com.example.ui.components.VibeBrandMark
 import com.example.ui.components.claySurface
 import com.example.ui.components.containsBengaliScript
 import com.example.ui.components.glassPanel
+import com.example.ui.components.tactileClickable
 import com.example.ui.theme.NotoSansBengaliFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
@@ -239,21 +240,8 @@ fun StudioScreen(
     val styleSecondaryAccent = cyan
     val styleOnAccent = MaterialTheme.colorScheme.onPrimary
 
-    // Subtle calm ambient backdrop (no loud neon orbs)
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(styleAccent.copy(alpha = 0.08f), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.08f),
-                        radius = size.width * 0.72f
-                    ),
-                    radius = size.width * 0.72f,
-                    center = Offset(size.width * 0.5f, size.height * 0.08f)
-                )
-            }
+        modifier = modifier.fillMaxSize()
     ) {
         Column(
             modifier = Modifier
@@ -323,7 +311,7 @@ fun StudioScreen(
                                         )
                                     }
                                 )
-                                .clickable { onToggleAutoTransform(!settings.autoTransform) }
+                                .tactileClickable(pressedScale = 0.94f) { onToggleAutoTransform(!settings.autoTransform) }
                                 .testTag("toggle_live_mode")
                         ) {
                             Row(
@@ -361,7 +349,7 @@ fun StudioScreen(
                                     alpha = 0.52f,
                                     elevation = 4.dp
                                 )
-                                .clickable(onClick = onToggleJsonPreview)
+                                .tactileClickable(pressedScale = 0.92f, onClick = onToggleJsonPreview)
                                 .testTag("toggle_json_button"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -525,7 +513,7 @@ fun StudioScreen(
                                     elevation = 12.dp,
                                     highlightAlpha = 0.52f
                                 )
-                                .clickable(enabled = !isLoading, onClick = onTransformClicked)
+                                .tactileClickable(enabled = !isLoading, pressedScale = 0.96f, onClick = onTransformClicked)
                                 .testTag("transform_button"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -770,7 +758,7 @@ fun StudioScreen(
                                                 onCopyJson = {
                                                     clipboard?.setPrimaryClip(
                                                         ClipData.newPlainText(
-                                                            "VibeKey JSON",
+                                                            "TransKey JSON",
                                                             state.result.rawJson
                                                         )
                                                     )
@@ -793,15 +781,15 @@ fun StudioScreen(
                                                         elevation = 6.dp,
                                                         highlightAlpha = if (copiedOutput) 0.45f else 0.2f
                                                     )
-                                                    .clickable {
-                                                        clipboard?.setPrimaryClip(
-                                                            ClipData.newPlainText(
-                                                                "VibeKey Output",
-                                                                state.result.output
-                                                            )
-                                                        )
-                                                        copiedOutput = true
-                                                    }
+                                                    .tactileClickable(pressedScale = 0.94f) {
+                                                         clipboard?.setPrimaryClip(
+                                                             ClipData.newPlainText(
+                                                                 "TransKey Output",
+                                                                 state.result.output
+                                                             )
+                                                         )
+                                                         copiedOutput = true
+                                                     }
                                                     .testTag("copy_output_button")
                                             ) {
                                                 val copyFg = if (copiedOutput) {
@@ -856,7 +844,7 @@ fun StudioScreen(
                                                             alpha = 0.55f,
                                                             elevation = 4.dp
                                                         )
-                                                        .clickable(onClick = onSwapOutputToInput)
+                                                        .tactileClickable(pressedScale = 0.92f, onClick = onSwapOutputToInput)
                                                         .testTag("swap_button"),
                                                     contentAlignment = Alignment.Center
                                                 ) {
@@ -877,7 +865,7 @@ fun StudioScreen(
                                                             alpha = 0.55f,
                                                             elevation = 4.dp
                                                         )
-                                                        .clickable {
+                                                        .tactileClickable(pressedScale = 0.92f) {
                                                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                                                 type = "text/plain"
                                                                 putExtra(Intent.EXTRA_TEXT, state.result.output)
@@ -941,7 +929,7 @@ private fun ClayGlassStarterPill(
                 alpha = 0.52f,
                 elevation = 4.dp
             )
-            .clickable(onClick = onClick)
+            .tactileClickable(pressedScale = 0.95f, onClick = onClick)
             .testTag("starter_${phrase.id}")
     ) {
         Row(

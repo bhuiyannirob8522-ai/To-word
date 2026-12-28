@@ -1,15 +1,15 @@
 <resources>
-    <string name="app_name">VibeKey</string>
-    <string name="ime_label">VibeKey AI</string>
+    <string name="app_name">TransKey</string>
+    <string name="ime_label">TransKey</string>
     <string name="ime_subtype_auto">Auto (Banglish / English)</string>
 
     <!-- Navigation -->
-    <string name="nav_studio">Studio</string>
+    <string name="nav_studio">Translate</string>
     <string name="nav_history">History</string>
     <string name="nav_keyboard">Keyboard</string>
 
     <!-- Studio Screen -->
-    <string name="studio_title">VibeKey</string>
+    <string name="studio_title">TransKey</string>
     <string name="studio_subtitle">Banglish · বাংলা · English</string>
     <string name="input_label">Write anything</string>
     <string name="input_placeholder">Type in Banglish, বাংলা, or English…</string>
@@ -39,7 +39,7 @@
     <string name="starter_phrases_label">Try one</string>
     <string name="live_indicator">Live</string>
     <string name="manual_indicator">Manual</string>
-    <string name="keyboard_preview_banner">VibeKey Bar</string>
+    <string name="keyboard_preview_banner">TransKey Bar</string>
     <string name="error_empty_input">Type something in Banglish, বাংলা, or English first.</string>
     <string name="error_generic">Transformation failed. Please try again.</string>
     <string name="error_timeout">Request timed out. Check your connection and try again.</string>
@@ -53,7 +53,7 @@
     <string name="history_filter_all">All</string>
     <string name="history_clear_all">Clear all</string>
     <string name="history_empty_title">No transformations yet</string>
-    <string name="history_empty_tip">Everything you transform in Studio or the VibeKey keyboard appears here for quick copying.</string>
+    <string name="history_empty_tip">Everything you translate in the app or TransKey keyboard appears here for quick copying.</string>
     <string name="history_no_results">No matches for that filter.</string>
     <string name="history_load_in_studio">Load in Studio</string>
     <string name="history_delete_cd">Delete history item</string>
@@ -64,18 +64,18 @@
 
     <!-- Keyboard Setup Screen -->
     <string name="setup_title">Keyboard</string>
-    <string name="setup_subtitle">Use VibeKey inside any chat app</string>
+    <string name="setup_subtitle">Use TransKey inside any chat app</string>
     <string name="setup_hero_cd">Illustration of dual glowing mechanical keyboards connected by light waves</string>
     <string name="setup_status_enabled">Enabled</string>
     <string name="setup_status_active">Active</string>
     <string name="setup_status_off">Not enabled</string>
-    <string name="setup_step_1_title">1. Enable VibeKey AI</string>
-    <string name="setup_step_1_desc">Open Android keyboard settings and toggle VibeKey AI on.</string>
+    <string name="setup_step_1_title">1. Enable TransKey</string>
+    <string name="setup_step_1_desc">Open Android keyboard settings and toggle TransKey on.</string>
     <string name="setup_step_1_btn">Open Settings</string>
     <string name="setup_step_2_title">2. Select as active keyboard</string>
-    <string name="setup_step_2_desc">Switch your input method to VibeKey AI to use the transform bar anywhere.</string>
+    <string name="setup_step_2_desc">Switch your input method to TransKey to type and translate anywhere.</string>
     <string name="setup_step_2_btn">Choose Keyboard</string>
-    <string name="setup_step_active_msg">VibeKey AI is enabled and active! Open any text box to transform Banglish ↔ Gen-Z or English ↔ বাংলা inline.</string>
+    <string name="setup_step_active_msg">TransKey is enabled and active! Open any text box to type in বাংলা or translate inline.</string>
 
     <string name="prefs_title">Preferences</string>
     <string name="pref_auto_transform">Real-time auto transform</string>
@@ -104,7 +104,7 @@
     <string name="cd_history_copy">Copy output text</string>
 
     <!-- Bangla Screen Lens (Draggable Magnifying Glass) -->
-    <string name="accessibility_service_label">VibeKey Screen Lens</string>
+    <string name="accessibility_service_label">TransKey Screen Lens</string>
     <string name="accessibility_service_desc">Shows a draggable magnifying glass only when you tap the lens button. Reads only the chat message text directly under the lens to translate and explain it in Bangla.</string>
     <string name="lens_section_title">Bangla Screen Lens</string>
     <string name="lens_section_subtitle">Drag the magnifying glass over any Instagram, WhatsApp, or Messenger chat to translate &amp; explain it in Bangla.</string>
@@ -153,4 +153,28 @@
     <string name="engine_fix_in_settings">Fix in Settings</string>
     <string name="cd_toggle_key_visibility">Toggle API key visibility</string>
     <string name="cd_copy_sha256">Copy signing certificate SHA-256</string>
+
+    <!-- Theme Studio & Tap Feedback -->
+    <string name="theme_studio_title">Keyboard &amp; Layout</string>
+    <string name="theme_studio_subtitle">Pure black Ridmik theme • 3 boards synced live</string>
+    <string name="theme_preview_caption">Live Keyboard Preview</string>
+    <string name="theme_presets_label">Themes</string>
+    <string name="theme_accent_label">Accent Color</string>
+    <string name="theme_default_bangla_label">Bangla Layout (Probhat or Jatiyo)</string>
+    <string name="theme_bangla_probhat_label">Probhat (প্রভাত)</string>
+    <string name="theme_bangla_probhat_desc">Standard Bangla layout</string>
+    <string name="theme_bangla_jatiyo_label">Jatiyo (জাতীয়)</string>
+    <string name="theme_bangla_jatiyo_desc">National BDS 1738 layout</string>
+    <string name="theme_tap_feedback_label">Tap Feedback</string>
+    <string name="theme_haptic_label">Haptic Vibration</string>
+    <string name="theme_key_sound_label">Key Click Sound</string>
+    <string name="theme_key_sound_desc">Soft tap sound while typing</string>
+    <string name="theme_key_popup_label">Floating Key Popup</string>
+    <string name="theme_key_popup_desc">Show magnified bubble on key tap</string>
+    <string name="theme_mode_auto_label">Brightness</string>
+    <string name="smart_dict_title">Smart Predictions</string>
+    <string name="smart_dict_count">Learned %1$d personal words on device</string>
+    <string name="smart_dict_clear">Clear</string>
+    <string name="smart_dict_cleared">Learned word history cleared.</string>
+    <string name="smart_dict_privacy_note">Learns only non-password words offline on this device.</string>
 </resources>

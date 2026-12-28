@@ -20,7 +20,7 @@ private const val READ_TIMEOUT_PRIMARY_MS = 18_000
 private const val READ_TIMEOUT_FALLBACK_MS = 28_000
 
 internal const val DIRECT_TRANSFORM_SYSTEM_INSTRUCTION = """
-You are VibeKey, an instant two-way keyboard translator for Banglish, Bengali, and English.
+You are TransKey, an instant two-way keyboard translator for Banglish, Bengali, and English.
 Input JSON: {"style":"gen_z|normal","input":"..."}
 Return ONLY valid JSON: {"mode":"bn_to_genz_en|bn_to_normal_en|en_to_bn","output":"..."}
 
@@ -34,7 +34,7 @@ Rules:
 """
 
 internal const val DIRECT_EXPLAIN_SYSTEM_INSTRUCTION = """
-You are VibeKey Lens, a super fast chat message translator and explainer for Bengali users reading messages from apps like Instagram, WhatsApp, or Messenger.
+You are TransKey Lens, a super fast chat message translator and explainer for Bengali users reading messages from apps like Instagram, WhatsApp, or Messenger.
 Given a chat message (which may contain English, Gen-Z slang, abbreviations like "fr/ngl/wyd/tbvh/lowkey", Banglish, or mixed text), return ONLY valid JSON:
 {"translation_bn":"...","explanation_bn":"..."}
 
