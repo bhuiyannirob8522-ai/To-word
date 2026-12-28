@@ -350,7 +350,7 @@ class VibeKeyInputMethodService : InputMethodService() {
         // -----------------------------------------------------------------
         val suggFrame = FrameLayout(this).apply {
             background = ImeUiDrawables.ridmikToolbarBg()
-            visibility = View.GONE
+            visibility = View.VISIBLE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(36)
@@ -792,9 +792,7 @@ class VibeKeyInputMethodService : InputMethodService() {
         val inEmoji = activePanel == KeyboardPanel.EMOJI
         aiActionBar?.visibility = if (inEmoji) View.GONE else View.VISIBLE
         topStripFrame?.visibility = if (inEmoji) View.GONE else View.VISIBLE
-        if (inEmoji) {
-            topSuggestionFrame?.visibility = View.GONE
-        }
+        topSuggestionFrame?.visibility = if (inEmoji) View.GONE else View.VISIBLE
         updatePhoneticSuggestionsNow()
     }
 
@@ -1690,8 +1688,10 @@ class VibeKeyInputMethodService : InputMethodService() {
 
     private fun showIdleToolbar() {
         if (statusFlashActive) return
-        topSuggestionFrame?.visibility = View.GONE
-        suggestionRow?.visibility = View.GONE
+        if (activePanel != KeyboardPanel.EMOJI) {
+            topSuggestionFrame?.visibility = View.VISIBLE
+        }
+        suggestionRow?.visibility = View.INVISIBLE
         statusView?.visibility = View.GONE
     }
 
@@ -1875,9 +1875,11 @@ class VibeKeyInputMethodService : InputMethodService() {
         if (phoneticBuffer.isEmpty()) return
         val before = currentInputConnection?.getTextBeforeCursor(48, 0)?.toString().orEmpty()
         val prevWord = KeyboardSuggestionEngine.extractPreviousWord(before)
-        val top = BanglaPhoneticEngine.suggestions(phoneticBuffer).firstOrNull() ?: phoneticBuffer
-        PersonalDictionaryStore.recordWord(top, prevWord, isLearningAllowed())
-        currentInputConnection?.commitText(if (addSpace) "$top " else top, 1)
+        // Always commit the exact transliterated text shown in the editor (Ridmik/Avro behavior),
+        // never silently replace it with an unrelated fuzzy/prefix guess on Space!
+        val committed = BanglaPhoneticEngine.transliterate(phoneticBuffer)
+        PersonalDictionaryStore.recordWord(committed, prevWord, isLearningAllowed())
+        currentInputConnection?.commitText(if (addSpace) "$committed " else committed, 1)
         phoneticBuffer = ""
         updatePhoneticSuggestions()
     }
@@ -2240,7 +2242,7 @@ class VibeKeyInputMethodService : InputMethodService() {
         }
         val ic = currentInputConnection ?: return
         val pendingPhonetic = if (phoneticBuffer.isNotEmpty()) {
-            BanglaPhoneticEngine.suggestions(phoneticBuffer).firstOrNull() ?: phoneticBuffer
+            BanglaPhoneticEngine.transliterate(phoneticBuffer)
         } else {
             ""
         }

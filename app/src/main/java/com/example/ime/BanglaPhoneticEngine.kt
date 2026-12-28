@@ -119,64 +119,78 @@ object BanglaPhoneticEngine {
 
         val lower = trimmed.lowercase()
         val scored = LinkedHashMap<String, Int>()
+        val phonetic = transliterateRules(trimmed)
 
         fun addCandidate(bn: String, score: Int) {
             if (bn.isBlank()) return
-            val boosted = score + PersonalDictionaryStore.frequencyOf(bn) * 160 + (banglaPriorMap[bn] ?: 0) / 8
+            val boosted = score + (PersonalDictionaryStore.frequencyOf(bn) * 90).coerceAtMost(900) +
+                (banglaPriorMap[bn] ?: 0) / 10
             val prev = scored[bn]
             if (prev == null || boosted > prev) {
                 scored[bn] = boosted
             }
         }
 
-        // 1. Exact Banglish/loanword lexicon match (highest accuracy)
-        BanglishLexicon.wordMap[lower]?.let { addCandidate(it, 12_000) }
+        // 1. Exact Banglish/loanword lexicon match (highest accuracy, e.g. science -> সায়েন্স, ami -> আমি)
+        val exactMatch = BanglishLexicon.wordMap[lower]
+        exactMatch?.let { addCandidate(it, 15_000) }
 
-        // 2. Prefix completion in BanglishLexicon (predicts BEFORE finishing typing!)
+        // 2. Always keep the literal Avro transliteration near the top so typed words & names
+        // (e.g. "am" -> আম, "kor" -> কর, "nirob" -> নিরব) are never hijacked by wrong guesses!
+        if (phonetic.isNotBlank() && phonetic != exactMatch) {
+            addCandidate(phonetic, if (exactMatch == null) 11_000 else 8_600)
+        }
+
+        // 3. Prefix completion in BanglishLexicon (predicts BEFORE finishing typing, e.g. "sci" -> সায়েন্স)
         if (lower.length >= 2) {
             BanglishLexicon.latinKeys.forEach { key ->
                 if (key.startsWith(lower) && key != lower) {
                     val bn = BanglishLexicon.wordMap[key] ?: return@forEach
-                    val score = 7_500 - (key.length - lower.length) * 80
+                    val gap = (key.length - lower.length)
+                    val score = if (exactMatch == null && lower.length >= 3) {
+                        9_200 - gap * 90
+                    } else {
+                        7_400 - gap * 80
+                    }
                     addCandidate(bn, score)
                 }
             }
         }
 
-        // 3. Phonetic skeleton match (e.g., "sience", "sayens", "saiens" -> "সায়েন্স")
-        if (lower.length >= 2) {
-            val skel = KeyboardSuggestionEngine.latinSkeleton(lower)
-            latinSkeletonIndex[skel]?.forEach { key ->
-                val bn = BanglishLexicon.wordMap[key] ?: return@forEach
-                addCandidate(bn, 6_400 - abs(key.length - lower.length) * 40)
-            }
-        }
-
-        // 4. Deterministic rule-based Avro transliteration
-        val phonetic = transliterateRules(trimmed)
-        if (phonetic.isNotBlank()) {
-            addCandidate(phonetic, 5_600)
-            // Also check personal learned Bangla words & BanglaVocab starting with phonetic output
-            if (phonetic.length >= 2) {
-                PersonalDictionaryStore.learnedWordsStartingWith(phonetic, isBangla = true, limit = 4)
-                    .forEach { (w, freq) -> addCandidate(w, 8_200 + freq * 120) }
-                BanglaVocab.words.forEach { word ->
-                    if (word.startsWith(phonetic) && word != phonetic) {
-                        addCandidate(word, 5_900 - (word.length - phonetic.length) * 35)
-                    }
+        // 4. Personal learned Bangla words & BanglaVocab prefix completions
+        if (phonetic.length >= 2) {
+            PersonalDictionaryStore.learnedWordsStartingWith(phonetic, isBangla = true, limit = 3)
+                .forEach { (w, freq) -> addCandidate(w, 8_400 + (freq * 80).coerceAtMost(800)) }
+            BanglaVocab.words.forEach { word ->
+                if (word.startsWith(phonetic) && word != phonetic) {
+                    val gap = word.length - phonetic.length
+                    addCandidate(word, 6_600 - gap * 45)
                 }
             }
         }
 
-        // 5. Fuzzy typo fallback across BanglishLexicon (for words len >= 4)
-        if (lower.length >= 4 && scored.size < 3) {
+        // 5. Phonetic skeleton match ONLY for longer words (len >= 4) with matching first char
+        // so short inputs like "am", "ka", "kor", "man" are NEVER hijacked!
+        if (exactMatch == null && lower.length >= 4) {
+            val skel = KeyboardSuggestionEngine.latinSkeleton(lower)
+            val first = lower.first()
+            latinSkeletonIndex[skel]?.forEach { key ->
+                if (key.firstOrNull() != first || abs(key.length - lower.length) > 2) return@forEach
+                val bn = BanglishLexicon.wordMap[key] ?: return@forEach
+                addCandidate(bn, 6_200 - abs(key.length - lower.length) * 120)
+            }
+        }
+
+        // 6. Fuzzy typo fallback across BanglishLexicon (ONLY when exactMatch == null and len >= 4)
+        if (exactMatch == null && lower.length >= 4 && scored.size < 3) {
             val maxDist = if (lower.length >= 6) 2 else 1
+            val first = lower.first()
             BanglishLexicon.latinKeys.forEach { key ->
-                if (key == lower || abs(key.length - lower.length) > maxDist) return@forEach
+                if (key == lower || key.firstOrNull() != first || abs(key.length - lower.length) > maxDist) return@forEach
                 val d = KeyboardSuggestionEngine.damerauLevenshtein(lower, key, maxDist)
                 if (d in 1..maxDist) {
                     val bn = BanglishLexicon.wordMap[key] ?: return@forEach
-                    addCandidate(bn, if (d == 1) 4_800 else 3_900)
+                    addCandidate(bn, if (d == 1) 5_400 else 4_200)
                 }
             }
         }
@@ -186,15 +200,9 @@ object BanglaPhoneticEngine {
             .map { it.key }
             .toMutableList()
 
-        // Ensure raw Romanized word can still be picked as 3rd fallback if space remains
+        // Ensure raw Romanized word is available as a clean fallback slot when space remains
         if (ranked.size < 3 && trimmed !in ranked) {
             ranked.add(trimmed)
-        }
-
-        // Subtle 'ো' alternative when helpful and slots still open
-        if (ranked.size < 3 && lower.endsWith("o") && phonetic.isNotBlank() && !ranked.any { it.endsWith("ো") }) {
-            val withOkar = phonetic.trimEnd() + "ো"
-            if (withOkar.length <= 24) ranked.add(withOkar)
         }
 
         return ranked.take(3)

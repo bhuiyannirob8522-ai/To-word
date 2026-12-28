@@ -55,24 +55,28 @@ object KeyboardSuggestionEngine {
                 }
             }
 
-            // 3. Phonetic skeleton match (catches "sience", "syens", "fijix", "kollge")
-            if (lower.length >= 2) {
+            // 3. Phonetic skeleton match ONLY for len >= 4 with matching first letter
+            // (catches "sience", "syens", "fijix" without hijacking short 2-3 letter words!)
+            if (lower.length >= 4) {
                 val skel = latinSkeleton(lower)
+                val first = lower.first()
                 englishSkeletonMap[skel]?.forEach { word ->
-                    if (word != lower) {
+                    if (word != lower && word.firstOrNull() == first && abs(word.length - lower.length) <= 2) {
                         val score = 4_800 + (englishRankMap[word] ?: 0) +
-                            PersonalDictionaryStore.frequencyOf(word) * 150
+                            PersonalDictionaryStore.frequencyOf(word) * 120 -
+                            abs(word.length - lower.length) * 60
                         val prev = scored[word]
                         if (prev == null || score > prev) scored[word] = score
                     }
                 }
             }
 
-            // 4. Bounded Damerau-Levenshtein fuzzy match (1-2 typos for len >= 3)
-            if (lower.length >= 3 && scored.size < 3) {
+            // 4. Bounded Damerau-Levenshtein fuzzy match (1-2 typos for len >= 4)
+            if (lower.length >= 4 && scored.size < 3) {
                 val maxDist = if (lower.length >= 6) 2 else 1
+                val first = lower.first()
                 EnglishVocab.words.forEach { word ->
-                    if (word == lower || abs(word.length - lower.length) > maxDist) return@forEach
+                    if (word == lower || word.firstOrNull() != first || abs(word.length - lower.length) > maxDist) return@forEach
                     val d = damerauLevenshtein(lower, word, maxDist)
                     if (d in 1..maxDist) {
                         val score = (if (d == 1) 4_200 else 3_200) + (englishRankMap[word] ?: 0) +
