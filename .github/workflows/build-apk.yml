@@ -1,4 +1,4 @@
-name: Build & Release VibeKey APK
+name: Build & Release TransKey APK
 
 on:
   push:
@@ -31,27 +31,33 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x gradlew
 
-      - name: Generate release keystore if missing
+      - name: Restore permanent release keystore (or generate temporary one with warning)
         id: keystore
         env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           UPLOAD_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           UPLOAD_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          PASS="${UPLOAD_STORE_PASSWORD:-vibekey-release-ci}"
+          PASS="${UPLOAD_STORE_PASSWORD:-transkey-release-ci}"
           KEYPASS="${UPLOAD_KEY_PASSWORD:-$PASS}"
           echo "STORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=$KEYPASS" >> "$GITHUB_ENV"
           echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
-          if [ ! -f my-upload-key.jks ]; then
+
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$GITHUB_WORKSPACE/my-upload-key.jks"
+            echo "Restored permanent release keystore from KEYSTORE_BASE64 secret."
+          elif [ ! -f "$GITHUB_WORKSPACE/my-upload-key.jks" ]; then
+            echo "::warning::KEYSTORE_BASE64 secret is not set! Generated a temporary keystore for this build. To allow seamless in-place updates on user phones and third-party stores, create one permanent my-upload-key.jks and save KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD in GitHub Actions Secrets."
             keytool -genkeypair -v \
-              -keystore my-upload-key.jks \
+              -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
               -storepass "$PASS" \
               -alias upload \
               -keypass "$KEYPASS" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=VibeKey Release,O=VibeKey,C=BD"
+              -dname "CN=TransKey Release,O=TransKey,C=BD"
           fi
 
       - name: Ensure google-services.json is present & valid
@@ -73,17 +79,24 @@ jobs:
           fi
           echo "Verified app/google-services.json successfully."
 
-      - name: Build Signed Release APK (with reCAPTCHA App Check & R8 shrinking)
-        run: ./gradlew :app:assembleRelease --no-daemon
+      - name: Build Signed Release APK (auto-versioned for seamless updates)
+        run: |
+          VERSION_CODE="${{ github.run_number }}"
+          VERSION_NAME="1.0.${{ github.run_number }}"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          ./gradlew :app:assembleRelease --no-daemon \
+            -PappVersionCode="$VERSION_CODE" \
+            -PappVersionName="$VERSION_NAME"
 
-      - name: Rename APK for easy sharing
-        run: cp app/build/outputs/apk/release/app-release.apk VibeKey.apk
+      - name: Rename APK to TransKey.apk
+        run: cp app/build/outputs/apk/release/app-release.apk TransKey.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VibeKey-APK
-          path: VibeKey.apk
+          name: TransKey-APK
+          path: TransKey.apk
 
       - name: Compute short commit SHA
         id: meta
@@ -94,14 +107,15 @@ jobs:
         with:
           tag_name: latest
           make_latest: "true"
-          name: "VibeKey Latest APK (Build #${{ github.run_number }})"
+          name: "TransKey v${{ env.VERSION_NAME }} (Build #${{ github.run_number }})"
           body: |
-            Download **VibeKey.apk** below and install on any Android phone or BlueStacks.
+            Download **TransKey.apk** below and install or update on any Android phone.
 
-            - **Build:** #${{ github.run_number }} (`${{ steps.meta.outputs.short_sha }}`)
-            - **BlueStacks / emulator tip:** If Firebase App Check blocks your emulator, open the **Keyboard** tab → **AI Engine & Diagnostics** and paste your optional personal Gemini API key (stored encrypted on-device only).
-            - **Windows PC version:** [VibeKey Windows PC Release](https://github.com/${{ github.repository }}/releases/tag/windows-latest)
-          files: VibeKey.apk
+            - **App:** TransKey
+            - **Version:** `v${{ env.VERSION_NAME }}` (`versionCode: ${{ env.VERSION_CODE }}`)
+            - **Commit:** `${{ steps.meta.outputs.short_sha }}`
+            - **Update note:** Always keep the same permanent signing key (`KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`) in GitHub Secrets so users can update in-place without uninstalling.
+          files: TransKey.apk
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
